@@ -1,0 +1,219 @@
+import { validSurface } from './surface.js'
+import { coverage, dimensions, orientations } from './ramp.js'
+import { key, unpack, BLOCK, EMPTY, subIndex, bitAt } from './mesh.js'
+import { Vector3, Quaternion, Euler } from 'three'
+
+export const vec = (p) => new Vector3(...p)
+export const quat = (g) =>
+  new Quaternion().setFromEuler(
+    new Euler(...g.rotation.map((d) => (d * Math.PI) / 180)),
+  )
+export function anchor(g, point) {
+  const shift = vec(point).sub(vec(g.pivot)).applyQuaternion(quat(g))
+  return { ...g, pivot: point, position: vec(g.position).add(shift).toArray() }
+}
+
+export function group(name, bits = new Map(), pivot = [0, 0, 0]) {
+  return {
+    name,
+    bits,
+    position: pivot,
+    pivot,
+    rotation: [0, 0, 0],
+    visible: true,
+  }
+}
+export function brush(bits, base, size, color, mode, ramp = null) {
+  if (ramp) {
+    base = ramp.slice(0, 3)
+    size = ramp[3]
+  }
+  const extent = ramp ? dimensions(ramp) : [size, size, size]
+  if (base.some((v, i) => v < -64000 || v + extent[i] > 64000)) return bits
+  const changed = new Map()
+  const cuts = ramp || bits.cuts ? new Map(bits.cuts) : null
+  for (let i = 0; i < extent[0]; i++)
+    for (let j = 0; j < extent[1]; j++)
+      for (let k = 0; k < extent[2]; k++) {
+        const x = base[0] + i,
+          y = base[1] + j,
+          z = base[2] + k
+        const id = key(x >> 1, y >> 1, z >> 1),
+          slot = subIndex(x, y, z)
+        const cell = bits.get(id)
+        const old = Array.isArray(cell) ? cell[slot] : (cell ?? EMPTY)
+        const shape = ramp ? coverage(ramp, x, y, z) : 0
+        if (!ramp) {
+          if (
+            mode === 'Place'
+              ? old !== EMPTY && !cuts?.has(id * 8 + slot)
+              : old === EMPTY
+          )
+            continue
+          if (mode === 'Paint' && old === color) continue
+        }
+        if (cuts && mode !== 'Paint') {
+          if (shape === 1) cuts.set(id * 8 + slot, ramp)
+          else cuts.delete(id * 8 + slot)
+        }
+        let parts = changed.get(id)
+        if (!parts) {
+          parts = Array.isArray(cell) ? cell.slice() : Array(8).fill(old)
+          changed.set(id, parts)
+        }
+        parts[slot] = mode === 'Carve' || (ramp && !shape) ? EMPTY : color
+      }
+  if (!changed.size) return bits
+  const result = new Map(bits)
+  for (const [id, parts] of changed) {
+    const v = parts[0]
+    if (!parts.every((c) => c === v)) result.set(id, parts)
+    else if (v === EMPTY) result.delete(id)
+    else result.set(id, v)
+  }
+  if (cuts?.size) result.cuts = cuts
+  return result
+}
+export const blank = () => ({
+  name: 'Untitled',
+  groups: [
+    group('Block 01', brush(new Map(), [0, 0, 0], BLOCK, 0xe1dbd6, 'Place'), [
+      BLOCK / 2,
+      BLOCK / 2,
+      BLOCK / 2,
+    ]),
+  ],
+})
+
+const runs = new WeakMap()
+function encode(bits) {
+  if (runs.has(bits)) return runs.get(bits)
+  const data = []
+  for (const k of [...bits.keys()].sort((a, b) => a - b)) {
+    const n = data.length,
+      color = bits.get(k)
+    if (n && data[n - 3] + data[n - 2] === k && data[n - 1] === color)
+      data[n - 2]++
+    else data.push(k, 1, color)
+  }
+  runs.set(bits, data)
+  return data
+}
+export const save = (scene) =>
+  JSON.stringify({
+    version: 2,
+    name: scene.name,
+    groups: scene.groups.map((g) => ({
+      ...g,
+      bits: encode(g.bits),
+      cuts: g.bits.cuts ? [...g.bits.cuts] : undefined,
+    })),
+  })
+// A v1 cell already represents the same volume as one uniform 2³ cell.
+export function upgradeCoordinates(g) {
+  g.position = g.position.map((v) => v * 2)
+  g.pivot = g.pivot.map((v) => v * 2)
+}
+export function load(data) {
+  const doc = JSON.parse(data)
+  function check(value) {
+    if (!value) throw Error('Invalid or oversized Voxel project')
+  }
+  const name = (n) =>
+    typeof n === 'string' && n.trim().length && n.length <= 100
+  check(
+    (doc.version === 1 || doc.version === 2) &&
+      name(doc.name) &&
+      Array.isArray(doc.groups) &&
+      doc.groups.length > 0 &&
+      doc.groups.length <= 256,
+  )
+  const isColor = (c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff
+  let count = 0
+  for (const g of doc.groups) {
+    check(g.locked === undefined || typeof g.locked === 'boolean')
+    check(g.surface === undefined || validSurface(g.surface))
+    check(name(g.name) && typeof g.visible === 'boolean')
+    for (const v of [g.position, g.pivot, g.rotation])
+      check(
+        Array.isArray(v) &&
+          v.length === 3 &&
+          v.every((x) => Number.isFinite(x) && Math.abs(x) < 1e7),
+      )
+    const data = g.bits
+    check(Array.isArray(data) && data.length % 3 === 0)
+    const bits = new Map()
+    for (let i = 0; i < data.length; i += 3) {
+      const k = data[i],
+        n = data[i + 1],
+        c = data[i + 2]
+      check(
+        Number.isSafeInteger(k) &&
+          Number.isInteger(n) &&
+          n > 0 &&
+          (isColor(c) ||
+            (doc.version === 2 &&
+              Array.isArray(c) &&
+              c.length === 8 &&
+              c.every((v) => v === EMPTY || isColor(v)) &&
+              c.some((v) => v !== EMPTY))),
+      )
+      const [x, y, z] = unpack(k)
+      check(
+        Math.min(x, y, z) >= -32000 &&
+          Math.max(x + n - 1, y, z) <= 32000 &&
+          (count += n) <= 2000000,
+      )
+      for (let j = 0; j < n; j++) bits.set(k + j, c)
+    }
+    if (g.cuts != null) {
+      check(
+        doc.version === 2 &&
+          Array.isArray(g.cuts) &&
+          g.cuts.length <= bits.size * 8,
+      )
+      const cuts = new Map()
+      for (const item of g.cuts) {
+        check(Array.isArray(item) && item.length === 2)
+        const [id, r] = item
+        check(
+          Number.isSafeInteger(id) &&
+            Array.isArray(r) &&
+            (r.length === 6 || r.length === 8) &&
+            r.every(Number.isSafeInteger),
+        )
+        const [x, y, z, w, h, d] = r
+        check(
+          [1, 2, 4, 8, 16].includes(w) &&
+            h >= w &&
+            h <= 1024 &&
+            d >= 0 &&
+            d < orientations.length &&
+            (r.length === 6 ||
+              (r[6] >= w &&
+                r[7] >= w &&
+                r[6] <= 1024 &&
+                r[7] <= 1024 &&
+                h * r[6] * r[7] <= 16000000)) &&
+            [x, y, z].every((v) => Math.abs(v) <= 64000),
+        )
+        const p = unpack(Math.floor(id / 8)).map(
+          (v, i) => v * 2 + ((id >> i) & 1),
+        )
+        const extent = dimensions(r)
+        check(
+          p.every((v, i) => v >= r[i] && v < r[i] + extent[i]) &&
+            bitAt(bits, ...p) != null &&
+            coverage(r, ...p) === 1,
+        )
+        cuts.set(id, r)
+      }
+      if (cuts.size) bits.cuts = cuts
+      delete g.cuts
+    }
+    g.bits = bits
+    if (doc.version === 1) upgradeCoordinates(g)
+  }
+  doc.version = 2
+  return doc
+}

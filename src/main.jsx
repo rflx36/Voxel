@@ -1,0 +1,852 @@
+import React, { useState, useReducer, useRef, useLayoutEffect } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Undo2,
+  Redo2,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Box,
+  Boxes,
+  FilePlus2,
+  FolderOpen,
+  Save,
+  Image,
+  Focus,
+  Eye,
+  EyeOff,
+  Copy,
+  Plus,
+  Trash2,
+  Grid3X3,
+  Maximize,
+  Minimize,
+  House,
+  Keyboard,
+  Mouse,
+  Check,
+  Triangle,
+  Layers,
+  X,
+  CircleHelp,
+  RotateCcw,
+} from 'lucide-react'
+import { orientations } from './ramp.js'
+import { CHECKER, modeNames as modes } from './checker.js'
+import { Studio, tools, colorHex } from './studio.js'
+import { View } from './view.js'
+import { bitCount, BLOCK } from './mesh.js'
+import { Cube, Sprite } from './icons.jsx'
+import { GroupLock, ComponentModes, EditPanel } from './mesh-ui.jsx'
+import './style.css'
+import { load } from './project.js'
+import bonechoir from '../Bonechoir.voxel'
+const s = new Studio(
+  new URLSearchParams(location.search).has('bonechoir') ? bonechoir : '',
+)
+if (s.portrait) document.title = 'Bonechoir · Voxel Studio'
+const sizes = ['1 bit', '⅛ block', '¼ block', '½ block', '1 block']
+const fmt = (n) => n.toLocaleString('en-US')
+function Button({ tip, children, ...props }) {
+  return (
+    <button type="button" aria-label={tip} title={tip} {...props}>
+      {children}
+    </button>
+  )
+}
+function Menu({ id, children, className = '' }) {
+  if (s.menu !== id) return null
+  return <div className={'menu panel ' + className}>{children}</div>
+}
+function Field({ disabled, value, commit, label, type = 'text' }) {
+  return (
+    <input
+      disabled={disabled}
+      key={String(value)}
+      type={type}
+      step={type === 'number' ? 'any' : undefined}
+      aria-label={label}
+      defaultValue={value}
+      maxLength={70}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          e.currentTarget.value = value
+          e.currentTarget.blur()
+        }
+      }}
+      onBlur={(e) => {
+        let v = e.target.value.trim()
+        if (v && v !== String(value)) commit(type === 'number' ? Number(v) : v)
+        else e.target.value = value
+      }}
+    />
+  )
+}
+function Header() {
+  const upload = useRef()
+  return (
+    <header>
+      <div className="brand">
+        <Cube logo />
+        Voxel
+      </div>
+      <i />
+      <div className="relative">
+        <Button
+          tip="Project menu"
+          className="project"
+          onClick={() => s.menuOpen('project')}
+        >
+          <span>{s.doc.name}</span>
+          <ChevronDown />
+        </Button>
+        <Menu id="project">
+          <label>
+            Project name
+            <Field
+              label="Project name"
+              value={s.doc.name}
+              commit={(name) => s.change({ ...s.doc, name })}
+            />
+          </label>
+          <button onClick={() => s.newScene()}>
+            <FilePlus2 />
+            New project
+          </button>
+          <button onClick={() => upload.current.click()}>
+            <FolderOpen />
+            Open project
+          </button>
+          <button onClick={() => s.export('voxel')}>
+            <Save />
+            Save project <kbd>Ctrl S</kbd>
+          </button>
+          <hr />
+          {s.portrait && (
+            <>
+              <button onClick={() => s.view.home()}>
+                <House />
+                Reference view <kbd>Home</kbd>
+              </button>
+              <button
+                onClick={() => {
+                  s.view.home()
+                  s.view.focus(true, (g) =>
+                    /^(Crown|Maw|Fangs|Jaw|Scout) /.test(g.name),
+                  )
+                }}
+              >
+                <Focus />
+                Frame all three heads
+              </button>
+            </>
+          )}
+          {s.portrait ? (
+            <button
+              onClick={() => {
+                s.mode = 1
+                s.reset(load(bonechoir))
+              }}
+            >
+              <RotateCcw />
+              Restore Bonechoir
+            </button>
+          ) : (
+            <button
+              onClick={() => window.open('?bonechoir', '_blank', 'noopener')}
+            >
+              <Boxes />
+              Open Bonechoir ↗
+            </button>
+          )}
+          <button onClick={() => s.newScene(true)}>
+            <Boxes />
+            Load Sakura Shrine
+          </button>
+        </Menu>
+        <input
+          hidden
+          type="file"
+          accept=".voxel,.json"
+          ref={upload}
+          onChange={(e) => {
+            s.open(e.target.files[0])
+            e.target.value = ''
+          }}
+        />
+      </div>
+      <i className="historyLine" />
+      <Button
+        className="history"
+        tip="Undo (Ctrl Z)"
+        disabled={!s.history.length}
+        onClick={() => s.undo()}
+      >
+        <Undo2 />
+      </Button>
+      <Button
+        className="history"
+        tip="Redo (Ctrl Y)"
+        disabled={!s.future.length}
+        onClick={() => s.undo(true)}
+      >
+        <Redo2 />
+      </Button>
+      <div className="modes">
+        {modes.map((v, i) => (
+          <Button
+            key={v}
+            tip={v + ' (T)'}
+            aria-pressed={s.mode === i}
+            onClick={() => s.selectMode(i)}
+          >
+            <b className={'sphere m' + i} />
+            {s.mode === i && <span>{v}</span>}
+          </Button>
+        ))}
+      </div>
+      <div className="spacer" />
+      <Button
+        className="saved"
+        tip="Save editable project (Ctrl S)"
+        onClick={() => s.export('voxel')}
+      >
+        <Save />
+        <span>{s.saved ? 'Save' : 'Save file'}</span>
+      </Button>
+      <Button
+        tip="Controls and shortcuts (?)"
+        onClick={() => s.menuOpen('help')}
+      >
+        <CircleHelp />
+      </Button>
+      <i />
+      <div className="relative">
+        <button className="export" onClick={() => s.menuOpen('export')}>
+          <Download />
+          <span>Export</span>
+          <ChevronDown />
+        </button>
+        <Menu id="export" className="right">
+          <button onClick={() => s.export('glb')}>
+            <Box />
+            3D model <small>.glb</small>
+          </button>
+          <button onClick={() => s.export('png')}>
+            <Image />
+            Image <small>.png</small>
+          </button>
+          <button onClick={() => s.export('voxel')}>
+            <Save />
+            Editable project <small>.voxel</small>
+          </button>
+        </Menu>
+      </div>
+    </header>
+  )
+}
+function Groups() {
+  const count =
+    s.view?.objects.reduce(
+      (n, o) =>
+        n +
+        (o.visible ? o.children[0].geometry.attributes.position.count / 3 : 0),
+      0,
+    ) ?? 0
+  const bits = s.groups.reduce(
+    (n, g) => n + (g.visible ? bitCount(g.bits) : 0),
+    0,
+  )
+  return (
+    <section className="scene">
+      <div className="row">
+        <Button
+          tip="Mesh groups"
+          className="groups panel"
+          onClick={() => s.menuOpen('groups')}
+        >
+          <Layers />
+          {s.current.name}
+          <ChevronDown />
+        </Button>
+        <GroupLock s={s} index={s.active} />
+        <Button
+          tip={s.focused ? 'Exit focus (F)' : 'Focus active group (F)'}
+          className="panel"
+          aria-pressed={s.focused}
+          onClick={() => s.view.toggleFocus()}
+        >
+          <Focus />
+          {s.focused && 'Exit focus'}
+        </Button>
+      </div>
+      <ComponentModes s={s} />
+      <div className="counts">
+        <div className="stats">
+          <Box />
+          {fmt(bits)} bits
+        </div>
+        <div className="stats">
+          <Triangle />
+          {fmt(count)} tris
+        </div>
+      </div>
+      <Menu id="groups" className="groupMenu">
+        <div className="row">
+          <strong>Mesh groups</strong>
+          <small>{s.groups.length}</small>
+          <div className="spacer" />
+          <Button tip="New group" onClick={() => s.add()}>
+            <Plus />
+          </Button>
+        </div>
+        <div className="list">
+          {s.groups.map((g, i) => (
+            <div key={i} className={'row ' + (i === s.active ? 'chosen' : '')}>
+              <button onClick={() => s.choose(i)}>
+                <Box />
+                <span>{g.name}</span>
+              </button>
+              <GroupLock compact s={s} index={i} />
+              <Button
+                tip={'Focus ' + g.name}
+                onClick={() => {
+                  s.choose(i)
+                  s.menu = ''
+                  s.ui()
+                  s.view.focus()
+                }}
+              >
+                <Focus />
+              </Button>
+              <Button
+                tip={(g.visible ? 'Hide ' : 'Show ') + g.name}
+                onClick={() => s.update({ visible: !g.visible }, i)}
+              >
+                {g.visible ? <Eye /> : <EyeOff />}
+              </Button>
+            </div>
+          ))}
+        </div>
+        <div className="row groupEdit">
+          <Field
+            label="Rename group"
+            disabled={s.current.locked}
+            value={s.current.name}
+            commit={(name) => s.update({ name })}
+          />
+          <Button tip="Duplicate group (Ctrl D)" onClick={() => s.add(true)}>
+            <Copy />
+          </Button>
+          <Button
+            tip="Delete group"
+            disabled={s.current.locked}
+            onClick={() => s.remove()}
+          >
+            <Trash2 />
+          </Button>
+        </div>
+      </Menu>
+    </section>
+  )
+}
+function Compass() {
+  const [full, setFull] = useState(false)
+  useLayoutEffect(() => {
+    document.onfullscreenchange = () => setFull(!!document.fullscreenElement)
+  }, [])
+  return (
+    <section className="compass">
+      <div className="axis">
+        {['X', 'Y', 'Z', '−X', '−Y', '−Z'].map((v, i) => (
+          <React.Fragment key={v}>
+            <div className={'line a' + (i % 3)} />
+            <Button
+              className={'a' + (i % 3) + (i > 2 ? ' back' : '')}
+              data-axis={i}
+              tip={'View from ' + v}
+              onClick={() => s.view.axis(i)}
+            >
+              {i < 3 ? v : ''}
+            </Button>
+          </React.Fragment>
+        ))}
+      </div>
+      <div className="row panel">
+        <Button tip="Reset view (Home)" onClick={() => s.view.home()}>
+          <House />
+        </Button>
+        <Button
+          tip="Toggle grid (G)"
+          aria-pressed={s.grid}
+          onClick={() => {
+            s.grid = !s.grid
+            s.refresh()
+          }}
+        >
+          <Grid3X3 />
+        </Button>
+        <Button
+          tip="Fullscreen"
+          onClick={async () => {
+            try {
+              if (full) await document.exitFullscreen()
+              else await document.documentElement.requestFullscreen()
+            } catch {
+              s.toast('Use your browser’s full screen command')
+            }
+          }}
+        >
+          {full ? <Minimize /> : <Maximize />}
+        </Button>
+      </div>
+    </section>
+  )
+}
+function ColorPicker() {
+  const palette = [
+    'ff9fb4',
+    'f06386',
+    'ea472d',
+    'ff8a48',
+    'ffbf59',
+    'ffe486',
+    'ffffd5',
+    'f8f7ee',
+    'c6e376',
+    '8fc856',
+    '599e4d',
+    '30745b',
+    '60ded3',
+    '60b5fd',
+    '627cda',
+    'b99bfa',
+    'f8d2b0',
+    'cb8d65',
+    '815045',
+    '543441',
+    'a4a8bc',
+    '72768e',
+    '403f50',
+    '22222b',
+  ]
+  const hex = colorHex(s.color)
+  const update = (value) => {
+    if (/^#[0-9a-f]{6}$/i.test(value)) {
+      if (s.mode === CHECKER) s.mode = 1
+      s.color = parseInt(value.slice(1), 16)
+      s.refresh()
+    } else s.toast('Use a six-digit hex color')
+  }
+  return (
+    <Menu id="color" className="up palette">
+      <div className="row">
+        <strong>Block color</strong>
+        <div className="spacer" />
+        <Button tip="Pick from scene" onClick={() => s.setTool(3)}>
+          <Sprite index={3} />
+        </Button>
+      </div>
+      <div className="colors">
+        {palette.map((c) => (
+          <Button
+            key={c}
+            tip={'#' + c}
+            style={{ background: '#' + c }}
+            onClick={() => update('#' + c)}
+          >
+            {'#' + c === hex && <Check />}
+          </Button>
+        ))}
+      </div>
+      <div className="row">
+        <input
+          aria-label="Custom color"
+          type="color"
+          value={hex}
+          onChange={(e) => update(e.target.value)}
+        />
+        <Field label="Hex color" value={hex} commit={update} />
+      </div>
+    </Menu>
+  )
+}
+function SlopeTurns() {
+  const { axis, sign, run, way } = orientations[s.direction]
+  const label = (i, dir) => (dir > 0 ? '+' : '−') + 'XYZ'[i]
+  return (
+    <div className="slopeTurns">
+      <span title="Stack direction / downhill direction">
+        {label(axis, sign)} / {label(run, way)}
+      </span>
+      {['X', 'R', 'Z'].map((key, i) => (
+        <Button
+          key={key}
+          tip={'Turn slope around ' + 'XYZ'[i] + ' by 90° (' + key + ')'}
+          onClick={() => s.turnSlope(i)}
+        >
+          <RotateCcw />
+          {key}
+        </Button>
+      ))}
+    </div>
+  )
+}
+function Bar() {
+  const g = s.current,
+    transform = s.tool >= 5
+  const field = s.tool === 6 ? 'rotation' : s.tool === 5 ? 'position' : 'pivot'
+  return (
+    <section className="bottom">
+      {s.editor?.enabled ? (
+        <EditPanel s={s} />
+      ) : (
+        <div className="settings panel row">
+          <strong>
+            {s.corner ? 'Corner' : s.slope ? 'Slope' : tools[s.tool]}
+          </strong>
+          {s.slope && (
+            <>
+              <SlopeTurns />
+              <span
+                className={'wedgeHint' + (s.separateSlope ? ' active' : '')}
+                title="Hold Shift to place separately. In flight, add Space to stay at the same height."
+              >
+                <kbd>Shift</kbd>{' '}
+                {s.separateSlope ? 'Separate' : 'Keep separate'}
+              </span>
+            </>
+          )}
+          {s.fly && s.tool < 2 && (
+            <span className={'snapHint' + (s.precision ? ' active' : '')}>
+              <kbd>C</kbd> {s.precision ? '1-bit snap' : 'Fine snap'}
+            </span>
+          )}
+          {s.tool < 3 && (
+            <>
+              <i />
+              <Button
+                className="sizeStep"
+                tip="Smaller brush (Q)"
+                disabled={s.size === 1}
+                onClick={() => s.sizeBy(-1)}
+              >
+                Q
+              </Button>
+              <div className="relative">
+                <Button
+                  tip="Brush size (Q / E)"
+                  onClick={() => s.menuOpen('size')}
+                >
+                  <Box />
+                  <span className="brushLabel">
+                    {s.size === 1 ? '1 bit' : s.size + ' bits'}
+                  </span>
+                  <ChevronUp />
+                </Button>
+                <Menu id="size" className="up">
+                  {sizes.map((n, i) => (
+                    <button
+                      key={i}
+                      onClick={() => {
+                        s.size = 2 ** i
+                        s.menu = ''
+                        s.refresh()
+                      }}
+                    >
+                      <Box />
+                      {n}
+                      <small>{2 ** i}³</small>
+                      {s.size === 2 ** i && <Check />}
+                    </button>
+                  ))}
+                </Menu>
+              </div>
+              <Button
+                className="sizeStep"
+                tip="Larger brush (E)"
+                disabled={s.size === BLOCK}
+                onClick={() => s.sizeBy(1)}
+              >
+                E
+              </Button>
+              {s.tool !== 1 && (
+                <>
+                  <i />
+                  <div className="relative">
+                    <Button
+                      tip={
+                        s.mode === CHECKER
+                          ? 'Switch to color (B)'
+                          : 'Block color (B)'
+                      }
+                      onClick={() => s.menuOpen('color')}
+                    >
+                      <b
+                        className={s.mode === CHECKER ? 'chip m0' : 'chip'}
+                        style={
+                          s.mode === CHECKER
+                            ? undefined
+                            : { background: colorHex(s.color) }
+                        }
+                      />
+                      <ChevronUp />
+                    </Button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          {s.tool === 4 && (
+            <>
+              <i />
+              <Button
+                tip="Toggle focus (F)"
+                onClick={() => s.view.toggleFocus()}
+              >
+                <Focus />
+                {s.focused ? 'Exit focus' : 'Focus'}
+              </Button>
+              <Button tip="Duplicate" onClick={() => s.add(true)}>
+                <Copy />
+              </Button>
+              <Button tip="New group" onClick={() => s.add()}>
+                <Plus />
+              </Button>
+            </>
+          )}
+          {transform && g.locked && <span>Group locked</span>}
+          {transform && !g.locked && (
+            <>
+              <i />
+              {g[field].map((v, i) => (
+                <label key={i} className={'a' + i}>
+                  {'XYZ'[i]}
+                  <Field
+                    label={field + ' ' + 'XYZ'[i]}
+                    value={Number(v.toFixed(3))}
+                    type="number"
+                    commit={(n) => s.field(i, n)}
+                  />
+                  {s.tool === 6 ? '°' : ''}
+                </label>
+              ))}
+              {s.tool === 7 && (
+                <Button tip="Center anchor" onClick={() => s.centerAnchor()}>
+                  <Focus />
+                </Button>
+              )}
+              {s.tool === 6 && (
+                <Button
+                  tip="Reset rotation"
+                  onClick={() => s.update({ rotation: [0, 0, 0] })}
+                >
+                  <RotateCcw />
+                </Button>
+              )}
+            </>
+          )}
+          <ColorPicker />
+        </div>
+      )}
+      <div className="bar panel">
+        {[...tools, 'Slope', 'Corner wedge'].map((name, i) => (
+          <React.Fragment key={name}>
+            {i === 4 && <i />}
+            <Button
+              tip={name + ' (' + ((i + 1) % 10) + ')'}
+              aria-pressed={!s.editor?.enabled && s.slot === i}
+              onClick={() => s.setTool(i)}
+            >
+              <small>{(i + 1) % 10}</small>
+              <Sprite
+                index={i}
+                color={colorHex(s.color)}
+                checked={s.mode === CHECKER}
+              />
+            </Button>
+          </React.Fragment>
+        ))}
+      </div>
+    </section>
+  )
+}
+function Help() {
+  if (s.menu !== 'help') return null
+  const items = [
+    ['Fly / free cursor', 'Tab / Esc'],
+    ['Move', 'W A S D'],
+    ['Ascend / descend', 'Space / Shift'],
+    ['Smaller / larger brush', 'Q / E'],
+    ['Orbit / pan', 'Right / middle drag'],
+    ['Zoom', 'Wheel'],
+    ['Switch tools', '1 – 0'],
+    ['Slope / corner wedge', '9 / 0'],
+    ['Delete selected faces', 'Delete'],
+    ['Exit mesh edit', 'Esc'],
+    ['Turn about X / Y / Z', 'X / R / Z'],
+    ['Place wedge separately', 'Hold Shift'],
+    ['Fly level while placing separately', 'Shift + Space'],
+    ['Show / hide held item', 'H'],
+    ['Place / destroy in flight', 'Left / right click'],
+    ['1-bit face grid in flight', 'Hold C'],
+    ['Color palette', 'B'],
+    ['Sample color', 'Middle / Alt click'],
+    ['Reverse flight mouse Y', 'Y'],
+    ['Select group', '5 + click'],
+    ['Focus group / all', 'F / Shift F'],
+    ['Reset view', 'Home'],
+    ['Rendering / grid', 'T / G'],
+    ['Duplicate group', 'Ctrl D'],
+    ['Undo / redo', 'Ctrl Z / Y'],
+    ['Save project', 'Ctrl S'],
+  ]
+  return (
+    <div
+      className="backdrop"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) s.menuOpen('help')
+      }}
+    >
+      <div className="panel dialog">
+        <div className="row">
+          <Keyboard />
+          <strong>Controls</strong>
+          <div className="spacer" />
+          <button onClick={() => s.menuOpen('help')}>
+            <X />
+          </button>
+        </div>
+        <div className="mouseOptions">
+          <label htmlFor="sensitivity">Mouse sensitivity</label>
+          <input
+            id="sensitivity"
+            type="range"
+            min=".2"
+            max="2"
+            step=".05"
+            value={s.sensitivity}
+            onChange={(e) => s.mouseSettings(Number(e.target.value), s.invertY)}
+          />
+          <output>{Math.round(s.sensitivity * 100)}%</output>
+          <label>
+            <input
+              type="checkbox"
+              checked={s.invertY}
+              onChange={(e) => s.mouseSettings(s.sensitivity, e.target.checked)}
+            />{' '}
+            Invert flight Y
+          </label>
+        </div>
+        <div className="shortcuts">
+          {items.map(([a, b]) => (
+            <div key={a}>
+              {a}
+              <kbd>{b}</kbd>
+            </div>
+          ))}
+        </div>
+        <p>
+          Select Slope with 9 or Corner wedge with 0. X, R and Z turn it 90°
+          around the group's X, Y and Z axes. The two directions show how it
+          grows and which way it slopes. Place on top to grow taller or in front
+          to grow longer. On a matching incline, aim high to raise it or low to
+          extend the front. The rainbow traces the incoming face before merging.
+          Hold Shift to place separately. In flight, Shift also lowers you. Add
+          Space to hold your height. J descends without changing placement.
+        </p>
+        <p>
+          Each block holds 16 × 16 × 16 bits. Q halves brush size and movement
+          speed. E doubles both. With Place or Carve in flight, left-click to
+          build on grass or a voxel face. Right-click to destroy. If the browser
+          can’t capture the mouse, move to the viewport edge to keep turning.
+          Move inward to stop. Tab releases the cursor for menus and orbiting.
+        </p>
+        <p>
+          In free cursor mode, choose Vertex, Edge or Face. Shift-click adds to
+          the selection. Double-click a face for a flat region. Q and E adjust
+          the grid. Drag the handles or enter offsets. Anchor sets a pivot and
+          its axes. Rotations use 15° steps. Restore voxels undoes all mesh
+          edits on the group.
+        </p>
+        <p>
+          Choose a group with Select. F dims and locks other groups. Press F
+          again to exit focus. Drag the Move arrows or Rotate rings, or enter
+          exact values. Click a surface with Anchor to set the pivot. Positions
+          use bits and rotations use degrees.
+        </p>
+        <p>
+          {s.saved
+            ? 'Changes autosave in this browser. Save a project file to keep a separate copy.'
+            : 'Autosave unavailable. Use Save to keep your work.'}
+        </p>
+      </div>
+    </div>
+  )
+}
+function App() {
+  const [, render] = useReducer((x) => x + 1, 0)
+  const ref = useRef()
+  s.ui = render
+  useLayoutEffect(() => {
+    try {
+      new View(s, ref.current)
+      render()
+    } catch (e) {
+      console.error(e)
+      s.message = 'Unable to start 3D view. Use a browser with WebGL 2.'
+      render()
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (s.menu && !e.target.closest('button,input,.menu,.dialog,canvas')) {
+        s.menu = ''
+        render()
+      }
+    })
+  }, [])
+  return (
+    <>
+      <Header />
+      <main className={s.fly ? 'player' : ''}>
+        <canvas ref={ref} aria-label="Voxel viewport" />
+        <Groups />
+        <Compass />
+        {s.fly && <div className="cross" aria-hidden="true" />}
+        <div className="left hints">
+          <button
+            onClick={() => s.view.fly(!s.fly)}
+            className={s.fly ? 'flying' : ''}
+          >
+            <kbd>Tab</kbd>
+            {s.fly ? 'Free cursor' : 'Fly mode'}
+          </button>
+          <button onClick={() => s.menuOpen('help')}>
+            <kbd>?</kbd>Controls
+          </button>
+        </div>
+        <div
+          className={
+            s.fly && !s.hideItem ? 'right hints byControls' : 'right hints'
+          }
+        >
+          <span>
+            <Mouse />
+            {s.fly
+              ? s.tool < 2
+                ? 'LMB place · RMB destroy'
+                : 'Mouse look'
+              : 'RMB orbit'}
+          </span>
+          <span>
+            <kbd>W A S D</kbd>Move
+          </span>
+        </div>
+        <Bar />
+        {s.message && <div className="toast panel">{s.message}</div>}
+      </main>
+      <Help />
+    </>
+  )
+}
+createRoot(document.getElementById('root')).render(<App />)

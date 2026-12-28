@@ -1,0 +1,983 @@
+import { ComponentEdit } from './component-edit.js'
+import { surfaceGeometry } from './surface.js'
+import * as T from 'three'
+import { TransformControls } from 'three/addons/controls/TransformControls.js'
+import { geometry, BLOCK } from './mesh.js'
+import { BrushOutline } from './outline.js'
+import { CHECKER, checker, CLAY_WIRE } from './checker.js'
+import { FaceGrid } from './face-grid.js'
+import { Daylight } from './daylight.js'
+import { surfaceHit } from './placement.js'
+import { vec, quat } from './project.js'
+import { HeldItem } from './held-item.js'
+
+const V = T.Vector3,
+  clamp = T.MathUtils.clamp
+const modes = [
+  new T.MeshLambertMaterial({ map: checker }),
+  new T.MeshLambertMaterial({ vertexColors: true }),
+  new T.MeshBasicMaterial({ vertexColors: true }),
+  new T.MeshLambertMaterial({ color: 0xe5deda }),
+  new T.MeshBasicMaterial({ wireframe: true, color: 0xffc2d1 }),
+  new T.MeshLambertMaterial({
+    color: 0xe5deda,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  }),
+]
+const blackWire = new T.MeshBasicMaterial({
+  wireframe: true,
+  color: 0x000000,
+  depthWrite: false,
+})
+const slotOrder = [0, 8, 9, 1, 2, 3, 4, 5, 6, 7]
+
+// Flight holds a steady pace after focusing. Orbit navigation also respects
+// camera distance. Both scale all three axes by the current brush size.
+export function movementSpeed(distance, fly, size) {
+  return (fly ? 6 : clamp((distance * 0.48) / BLOCK, 0.5, 7)) * size
+}
+
+export function clickTool(s, button, altKey) {
+  if (altKey || button === 1) return 3
+  if (!s.fly) return s.tool
+  if (button === 2) return 1
+  return s.tool === 1 ? 0 : s.tool
+}
+
+// Only arm an edge when moving toward it. Reversing even one pixel stops it.
+function edgeDirection(pos, length, delta, previous = 0) {
+  const direction = pos < 18 ? -1 : pos >= length - 18 ? 1 : 0
+  if (!delta) return direction === previous ? previous : 0
+  return Math.sign(delta) === direction ? direction : 0
+}
+
+function gridPlane() {
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    uniforms: {
+      radius: { value: 200 },
+      center: { value: new V() },
+      interval: { value: BLOCK },
+    },
+    vertexShader: `varying vec3 pt;
+    void main(){pt=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(pt,1.);}`,
+    fragmentShader: `varying vec3 pt;
+    uniform vec3 center;
+    uniform float radius,interval;
+    float line(vec2 p){
+      vec2 w=max(fwidth(p),vec2(.00001));
+      vec2 d=abs(fract(p-.5)-.5)/w;
+      return max(0.,1.-min(d.x,d.y))*(1.-smoothstep(.35,1.,max(w.x,w.y)));
+    }
+    void main(){
+      vec2 uv=pt.xz/interval;
+      float a=(line(uv)*.115+line(uv/5.)*.075)*(1.-smoothstep(.07,1.,distance(pt.xz,center.xz)/radius));
+      gl_FragColor=vec4(.70,.74,.83,a);
+    }`,
+  })
+  const plane = new T.Mesh(new T.PlaneGeometry(2, 2), mat)
+  plane.rotation.x = -Math.PI / 2
+  return plane
+}
+const ghost = new T.MeshBasicMaterial({
+  vertexColors: true,
+  transparent: true,
+  opacity: 0.17,
+  depthWrite: false,
+})
+const checkerGhost = ghost.clone()
+checkerGhost.vertexColors = false
+checkerGhost.map = checker
+
+export class View {
+  objects = []
+  scene = new T.Scene()
+  cam = new T.PerspectiveCamera(65, 1, 0.1, 50000)
+  target = new V()
+  distance = 200
+  yaw = 0.48
+  pitch = -0.22
+  keys = new Set()
+  dirty = true
+  ray = new T.Raycaster()
+  grid = gridPlane()
+  faceGrid = new FaceGrid()
+  daylight = new Daylight()
+  held = new HeldItem()
+  constructor(s, canvas) {
+    this.s = s
+    s.view = this
+    this.canvas = canvas
+    const r = (this.renderer = new T.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: true,
+    }))
+    r.setPixelRatio(Math.min(devicePixelRatio, 2))
+    r.shadowMap.enabled = true
+    r.shadowMap.type = T.PCFSoftShadowMap
+    r.shadowMap.autoUpdate = false
+    const sun = (this.sun = new T.DirectionalLight(0xfff2dc, 2.46))
+    sun.castShadow = true
+    sun.shadow.mapSize.set(2048, 2048)
+    sun.shadow.bias = -0.00025
+    sun.shadow.normalBias = 0.12
+    this.scene.add(
+      this.grid,
+      this.faceGrid,
+      this.daylight,
+      sun,
+      sun.target,
+      new T.HemisphereLight(0xfff9ff, 0xb5a2d4, 1.48),
+    )
+    const rim = new T.DirectionalLight(0xffdae6, 1.28)
+    rim.position.set(2, 3, -4)
+    this.scene.add(rim)
+    if (s.portrait) {
+      this.backdrop = new T.Color(0x303639)
+      this.daylight.sky.visible = false
+      this.daylight.floor.material = new T.MeshLambertMaterial({
+        color: 0x646769,
+      })
+      this.daylight.fog = new T.Fog(0x303639, 1180, 2500)
+      sun.color.set(0xfff4e5)
+      sun.intensity = 2.55
+      rim.color.set(0xe9f2ff)
+      rim.intensity = 0.7
+      this.cam.fov = 16
+      this.cam.near = 0.25
+    }
+    this.cursor = new T.Group()
+    const cube = new T.BoxGeometry(1, 1, 1)
+    const outline = new BrushOutline(cube)
+    const fill = new T.Mesh(
+      cube,
+      new T.MeshBasicMaterial({
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.26,
+      }),
+    )
+    fill.renderOrder = 11
+    this.cursor.add(outline, fill)
+    this.bound = new T.Box3Helper(new T.Box3(), 0xffafc1)
+    this.bound.material.transparent = true
+    this.bound.material.opacity = 0.7
+    this.scene.add(this.cursor, this.bound)
+    const ctl = (this.ctl = new TransformControls(this.cam, canvas))
+    const edit = (s.editor = new ComponentEdit(this))
+    ctl.setSize(0.85)
+    this.scene.add(ctl.getHelper())
+    ctl.addEventListener('change', () => (this.dirty = true))
+    ctl.addEventListener('mouseDown', () => {
+      this.transforming = true
+      if (edit.enabled) edit.start()
+    })
+    ctl.addEventListener('objectChange', () => {
+      if (edit.enabled) {
+        edit.preview()
+        r.shadowMap.needsUpdate = true
+        return
+      }
+      if (s.tool === 7) {
+        const o = ctl.object,
+          g = s.current
+        const delta = o.position
+          .clone()
+          .sub(vec(g.position))
+          .applyQuaternion(o.quaternion.clone().invert())
+        o.children[0].position.copy(vec(g.pivot).add(delta)).negate()
+      }
+      r.shadowMap.needsUpdate = true
+    })
+    ctl.addEventListener('mouseUp', () => {
+      if (edit.enabled) {
+        this.transforming = false
+        edit.finish()
+        return
+      }
+      const o = ctl.object
+      if (s.tool === 7)
+        s.setAnchor(o.children[0].position.clone().negate().toArray())
+      else if (s.tool === 6)
+        s.update({
+          rotation: o.rotation.toArray().slice(0, 3).map(T.MathUtils.radToDeg),
+        })
+      else s.update({ position: o.position.toArray() })
+      this.transforming = false
+    })
+    this.resize()
+    this.sync()
+    this.home()
+    this.input()
+    let then = performance.now()
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - then) / 1000)
+      then = now
+      if (this.lastMouse) this.edgeLook(now, dt)
+      if (this.keys.size) this.move(dt)
+      this.repeatEdit(now)
+      if (this.held.update(s, now, dt, this.keys.size > 0)) this.dirty = true
+      const cycling = this.cursor.visible && outline.animate(now)
+      if (this.dirty) this.draw()
+      else if (cycling) {
+        // The brush is stationary. Repaint without raycasting or touching the HUD.
+        this.renderer.render(this.scene, this.cam)
+        if (s.fly && !s.hideItem) this.held.draw(this.renderer)
+      }
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  }
+  resize() {
+    this.width = this.canvas.clientWidth
+    this.height = this.canvas.clientHeight
+    this.renderer.setSize(this.width, this.height, false)
+    this.held.resize(this.width, this.height)
+    this.projection()
+    this.dirty = true
+  }
+  projection() {
+    this.cam.aspect = this.width / this.height
+    this.cam.updateProjectionMatrix()
+  }
+  sync() {
+    const { s, objects, scene, ctl } = this
+    this.cursor.visible = false
+    while (objects.length > s.groups.length) {
+      const o = objects.pop()
+      scene.remove(o)
+      o.children[0].geometry.dispose()
+    }
+    const edit = s.editor,
+      side = s.cull ? T.FrontSide : T.DoubleSide
+    for (const mat of [...modes, blackWire, ghost, checkerGhost])
+      if (mat.side !== side) {
+        mat.side = side
+        mat.needsUpdate = true
+      }
+    s.groups.forEach((g, i) => {
+      let o = objects[i]
+      if (!o) {
+        o = new T.Group()
+        objects.push(o)
+        scene.add(o)
+        const m = new T.Mesh(undefined, modes[s.mode])
+        m.castShadow = m.receiveShadow = true
+        const wire = new T.Mesh(m.geometry, blackWire)
+        wire.raycast = () => {}
+        m.add(wire)
+        o.add(m)
+      }
+      const m = o.children[0]
+      const merged =
+        !g.surface && !edit.enabled && (s.mode === CHECKER || s.mode >= 3)
+      if (o.bits !== g.bits || o.surface !== g.surface || o.merged !== merged) {
+        m.geometry.dispose()
+        m.geometry = g.surface
+          ? surfaceGeometry(g.surface)
+          : geometry(g.bits, merged)
+        o.surface = g.surface
+        o.merged = merged
+        o.bits = g.bits
+      }
+      const dim = s.focused && i !== s.active
+      m.material = dim
+        ? s.mode === CHECKER
+          ? checkerGhost
+          : ghost
+        : modes[s.mode]
+      const wire = m.children[0]
+      wire.geometry = m.geometry
+      wire.visible = s.mode === CLAY_WIRE && !dim
+      m.castShadow = !dim
+      o.position.fromArray(g.position)
+      o.quaternion.copy(quat(g))
+      m.position.fromArray(g.pivot).negate()
+      m.userData.index = i
+      o.visible = g.visible
+      o.updateMatrixWorld(true)
+    })
+    const active = objects[s.active]
+    ctl.detach()
+    ctl.enabled = false
+    ctl.setRotationSnap(null)
+    ctl.setSpace('world')
+    ctl.setSize(0.85)
+    edit.sync()
+    if (
+      !edit.enabled &&
+      !s.current.locked &&
+      s.tool >= 5 &&
+      active.visible &&
+      active.bits.size &&
+      !s.fly
+    ) {
+      ctl.enabled = true
+      ctl.setMode(s.tool === 6 ? 'rotate' : 'translate')
+      ctl.attach(active)
+    }
+    this.bound.visible =
+      !edit.enabled && s.tool === 4 && active.visible && active.bits.size > 0
+    if (this.bound.visible) this.bound.box.setFromObject(active, true)
+    this.grid.visible = s.grid
+    this.renderer.shadowMap.needsUpdate = true
+    this.dirty = true
+  }
+  home() {
+    if (this.s.portrait && this.s.fly) this.fly(false)
+    this.yaw = this.s.portrait ? Math.PI * 0.15 : 0.49
+    this.pitch = this.s.portrait ? -0.1434 : -0.26
+    this.focus(true)
+  }
+  toggleFocus() {
+    this.focus(this.s.focused)
+  }
+  focus(all = false, include = null) {
+    const { s, cam } = this
+    this.aimed = false
+    this.lastMouse = null
+    if (!all && !s.current.visible) s.update({ visible: true })
+    s.focused = !all
+    s.menu = ''
+    s.refresh()
+    const list = all
+      ? this.objects.filter(
+          (o, i) => o.visible && (!include || include(s.groups[i])),
+        )
+      : [this.objects[s.active]]
+    const box = new T.Box3()
+    for (const o of list) if (o.bits.size) box.expandByObject(o, true)
+    if (box.isEmpty()) {
+      this.target.set(0, 0, 0)
+      this.distance = 6 * BLOCK
+      this.orient()
+      return
+    }
+    this.target.copy(box.getCenter(new V()))
+    cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
+    const inv = cam.quaternion.clone().invert()
+    const f = Math.tan((cam.fov * Math.PI) / 360)
+    // Fit the four sloping sides of the camera frustum directly. The lower
+    // boundary reserves space for the hotbar, even for deep, close-up models.
+    const compact = this.height <= 600
+    const halfHeight = clamp(1 - (compact ? 151 : 210) / this.height, 0.25, 0.8)
+    const shift = Math.min(0.45, (compact ? 98 : 144) / this.height)
+    const side = f * cam.aspect * 0.85
+    const top = f * (halfHeight + shift)
+    const bottom = f * (halfHeight - shift)
+    const v = new V()
+    let right = -Infinity,
+      left = Infinity,
+      high = -Infinity,
+      low = Infinity
+    let distance = 1
+    for (const o of list) {
+      const m = o.children[0],
+        pos = m.geometry.attributes.position
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i)
+          .applyMatrix4(m.matrixWorld)
+          .sub(this.target)
+          .applyQuaternion(inv)
+        right = Math.max(right, v.x + side * v.z)
+        left = Math.min(left, v.x - side * v.z)
+        high = Math.max(high, v.y + top * v.z)
+        low = Math.min(low, v.y - bottom * v.z)
+        distance = Math.max(distance, v.z + cam.near * 2)
+      }
+    }
+    this.distance = Math.max(
+      distance,
+      (right - left) / (2 * side),
+      (high - low) / (top + bottom),
+    )
+    const offset = new V(
+      (right + left) / 2,
+      (high + low + (bottom - top) * this.distance) / 2,
+      0,
+    )
+    this.target.add(offset.applyQuaternion(cam.quaternion))
+    this.orient()
+    this.light()
+  }
+  light() {
+    const radius = Math.max(
+      10,
+      this.distance * (this.cam?.fov === 16 ? 0.19 : 0.6),
+    )
+    const t = this.sun.target.position.copy(this.target)
+    this.sun.position
+      .copy(t)
+      .addScaledVector(
+        this.s.portrait ? new V(-0.48, 1, 0.53) : new V(-0.38, 1, 0.27),
+        radius * 1.8,
+      )
+    const c = this.sun.shadow.camera
+    Object.assign(c, {
+      left: -radius,
+      right: radius,
+      top: radius,
+      bottom: -radius,
+      far: radius * 6,
+    })
+    c.updateProjectionMatrix()
+    this.renderer.shadowMap.needsUpdate = true
+  }
+  orbit(dx, dy) {
+    this.yaw -= dx * 0.006
+    this.pitch -= dy * 0.006
+    this.orient()
+  }
+  orient(look = false) {
+    this.pitch = clamp(this.pitch, -Math.PI / 2, Math.PI / 2)
+    this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
+    const offset = new V(0, 0, this.distance).applyQuaternion(
+      this.cam.quaternion,
+    )
+    if (look) this.target.copy(this.cam.position).sub(offset)
+    else this.cam.position.copy(this.target).add(offset)
+    if (this.s.fly && this.cam.position.y < 0.5) {
+      this.target.y += 0.5 - this.cam.position.y
+      this.cam.position.y = 0.5
+    }
+    this.cam.updateMatrixWorld()
+    this.dirty = true
+    this.cursor.visible = false
+  }
+  draw(clean = false) {
+    const { s, cam, grid } = this
+    const u = grid.material.uniforms
+    u.center.value.copy(this.target)
+    u.radius.value = this.distance * 1.25
+    u.interval.value = s.editor.enabled
+      ? s.editor.step
+      : this.distance < 7 * BLOCK
+        ? Math.min(2, s.size)
+        : this.distance > 87.5 * BLOCK
+          ? 4 * BLOCK
+          : BLOCK
+    grid.position.set(this.target.x, 0.025, this.target.z)
+    grid.scale.setScalar(u.radius.value)
+    if (s.portrait) {
+      this.scene.background = clean ? null : this.backdrop
+      this.daylight.fog.near = this.distance + 160
+      this.daylight.fog.far = this.distance + 1450
+    }
+    this.daylight.visible = !clean
+    this.scene.fog = clean ? null : this.daylight.fog
+    this.daylight.follow(cam)
+    this.faceGrid.visible = false
+    if (s.fly && this.aimed && !clean) this.preview()
+    if (!s.fly && !clean && this.hover && !this.transforming)
+      this.preview(this.hover)
+    if (this.target.distanceTo(this.sun.target.position) > this.distance * 0.35)
+      this.light()
+    this.renderer.render(this.scene, cam)
+    this.daylight.visible = true
+    this.scene.fog = this.daylight.fog
+    if (!clean && s.fly && !s.hideItem) this.held.draw(this.renderer)
+    const inv = cam.quaternion.clone().invert()
+    document.querySelectorAll('[data-axis]').forEach((el) => {
+      const i = Number(el.dataset.axis)
+      const vec = new V()
+        .setComponent(i % 3, i < 3 ? 1 : -1)
+        .applyQuaternion(inv)
+      const x = vec.x * 34,
+        y = -vec.y * 34
+      el.style.transform = 'translate(' + x + 'px,' + y + 'px)'
+      el.style.zIndex = Math.round(vec.z * 10) + 12
+      const line = el.previousElementSibling
+      line.style.transform = 'rotate(' + Math.atan2(y, x) + 'rad)'
+      line.style.width = Math.hypot(x, y) + 'px'
+    })
+    this.dirty = false
+  }
+  picture(cb) {
+    const els = [
+      this.s.editor.frame,
+      this.grid,
+      this.bound,
+      this.cursor,
+      this.ctl.getHelper(),
+    ]
+    const prev = els.map((el) => el.visible)
+    els.forEach((el) => (el.visible = false))
+    this.draw(true)
+    this.canvas.toBlob(cb)
+    els.forEach((el, i) => (el.visible = prev[i]))
+    this.dirty = true
+  }
+  axis(i) {
+    if (this.s.fly) this.fly(false)
+    if (i % 3 === 1) this.pitch = i === 1 ? -Math.PI / 2 : Math.PI / 2
+    else {
+      this.pitch = 0
+      this.yaw =
+        i === 0 ? Math.PI / 2 : i === 3 ? -Math.PI / 2 : i === 5 ? Math.PI : 0
+    }
+    if (this.s.portrait) {
+      if (i % 3 === 1) this.yaw = 0
+      this.focus(!this.s.focused)
+    } else this.orient()
+  }
+  hit(e, tool = this.s.tool) {
+    const { s, cam, canvas, objects, ray } = this
+    const rect = canvas.getBoundingClientRect()
+    const xy =
+      s.fly || !e
+        ? new T.Vector2()
+        : new T.Vector2(
+            (2 * (e.clientX - rect.left)) / rect.width - 1,
+            1 - (2 * (e.clientY - rect.top)) / rect.height,
+          )
+    ray.setFromCamera(xy, cam)
+    return surfaceHit(
+      ray,
+      objects,
+      this.daylight.floor,
+      s,
+      tool,
+      s.separateSlope || e?.shiftKey,
+    )
+  }
+  preview(e) {
+    const { s, cursor } = this
+    cursor.visible = false
+    if (!s.fly) this.dirty = true
+    if (
+      s.editor.enabled ||
+      (s.tool >= 4 && s.tool !== 7) ||
+      (this.ctl.enabled && this.ctl.axis) ||
+      s.menu
+    )
+      return
+    const tool = this.pressed ? this.pressed.tool : s.tool
+    const hit = this.hit(e, tool)
+    // The eye or the floor can block a placement while the face is still carvable.
+    const surface = hit ?? (s.precision && tool === 0 ? this.hit(e, 1) : null)
+    if (surface?.face) this.faceGrid.show(surface, tool)
+    if (
+      !hit ||
+      (!hit.newGroup &&
+        (s.groups[hit.index]?.locked || s.groups[hit.index]?.surface))
+    )
+      return
+    const { position, rotation, w } = hit
+    cursor.visible = true
+    cursor.position.copy(position)
+    cursor.quaternion.copy(rotation)
+    const [outline, fill] = cursor.children
+    cursor.scale.setScalar(w + 0.035)
+    cursor.visible = outline.show(hit.target, cursor)
+    fill.visible = tool > 1
+    if (fill.visible)
+      fill.material.color.setHex(tool === 3 ? 0xffffff : s.color)
+  }
+  lockMouse() {
+    const { canvas } = this
+    const now = performance.now()
+    if (
+      !canvas.requestPointerLock ||
+      document.pointerLockElement ||
+      now < this.retryLockAt
+    )
+      return
+    // A browser may reject capture temporarily, especially just after Escape.
+    this.retryLockAt = now + 1500
+    try {
+      canvas.requestPointerLock()?.catch(() => {
+        // Keep edge turning available until a gesture succeeds.
+      })
+    } catch {
+      // Older webviews may throw synchronously instead.
+    }
+  }
+  pointerLook(x, y, now) {
+    const last = this.lastMouse
+    const mouse = (this.lastMouse = { x, y, since: now })
+    if (!last) return
+    const dx = x - last.x,
+      dy = y - last.y
+    mouse.ex = edgeDirection(x, this.width, dx, last.ex)
+    mouse.ey = edgeDirection(y, this.height, dy, last.ey)
+    if (mouse.ex === last.ex && mouse.ey === last.ey) mouse.since = last.since
+    if (dx || dy) this.look(dx, dy)
+  }
+  edgeLook(now, dt) {
+    if (!this.s.fly || this.s.menu) {
+      this.lastMouse = null
+      return
+    }
+    const { ex, ey, since } = this.lastMouse
+    if (!ex && !ey) return
+    const pixels = 900 * dt * clamp((now - since - 100) / 180, 0, 1)
+    if (pixels) this.look(ex * pixels, ey * pixels)
+  }
+  look(x, y) {
+    // Use camera elevation directly. Screen Y increases downwards.
+    const rate = 0.00235 * this.s.sensitivity
+    this.yaw -= x * rate
+    this.pitch -= y * rate * (this.s.invertY ? -1 : 1)
+    this.aimed = true
+    this.orient(true)
+  }
+  precision(on) {
+    if (this.s.precision === on) return
+    this.s.precision = on
+    if (on) this.aimed = true
+    this.dirty = true
+    this.s.ui()
+  }
+  fly(on) {
+    const { s } = this
+    if (s.fly === on) return
+    s.editor.kind = ''
+    if (s.portrait) {
+      const fov = on ? 65 : 16
+      this.distance *=
+        Math.tan(T.MathUtils.degToRad(this.cam.fov / 2)) /
+        Math.tan(T.MathUtils.degToRad(fov / 2))
+      this.cam.fov = fov
+      this.projection()
+      this.orient()
+    }
+    s.fly = on
+    s.precision = false
+    s.menu = ''
+    if (on) {
+      if (s.tool >= 5) s.tool = 4
+      this.lockMouse()
+    } else if (document.pointerLockElement) document.exitPointerLock()
+    this.keys.clear()
+    s.separateSlope = false
+    this.hover = null
+    this.pressed = null
+    this.aimed = on
+    this.lastMouse = null
+    this.orient(true)
+    this.light()
+    s.refresh()
+  }
+  move(dt) {
+    const down = (k) => Number(this.keys.has(k))
+    const v = new V(
+      down('KeyD') - down('KeyA'),
+      down('Space') -
+        Math.max(
+          down('KeyJ'),
+          !this.s.fly && (this.s.slope || this.s.editor?.enabled)
+            ? 0
+            : Math.max(down('ShiftLeft'), down('ShiftRight')),
+        ),
+      down('KeyS') - down('KeyW'),
+    )
+    if (!v.lengthSq()) return
+    this.aimed = true
+    const speed = movementSpeed(this.distance, this.s.fly, this.s.size)
+    v.normalize()
+      .applyAxisAngle(new V(0, 1, 0), this.yaw)
+      .multiplyScalar(speed * dt)
+    this.target.add(v)
+    this.orient()
+  }
+  repeatEdit(now) {
+    const press = this.pressed
+    if (!press) return
+    const { s } = this
+    if (
+      !s.fly ||
+      s.menu ||
+      s.tool !== press.slot ||
+      s.size !== press.size ||
+      s.doc !== press.doc
+    ) {
+      this.pressed = null
+      return
+    }
+    if (now < press.next) return
+    press.next = now + 210
+    const hit = this.hit(null, press.tool)
+    if (!hit) return
+    if (s.edit(hit, press.tool, press.changed)) {
+      press.doc = s.doc
+      press.changed = true
+      this.held.use(press.tool, performance.now())
+    }
+  }
+  input() {
+    const { s, canvas, keys } = this
+    let drag,
+      locked = false
+    const updateShift = () => {
+      const held = keys.has('ShiftLeft') || keys.has('ShiftRight')
+      if (s.separateSlope === held) return
+      s.separateSlope = held
+      if (s.slope) {
+        this.dirty = true
+        s.ui()
+      }
+    }
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === canvas) {
+        locked = true
+        this.retryLockAt = 0
+        this.lastMouse = null
+        if (!s.fly) document.exitPointerLock()
+      } else if (locked) {
+        locked = false
+        this.fly(false)
+      }
+    })
+    document.addEventListener('mousemove', (e) => {
+      if (locked && s.fly && !s.menu) this.look(e.movementX, e.movementY)
+    })
+    window.addEventListener('resize', () => {
+      this.lastMouse = null
+      this.resize()
+      if (!this.aimed && !s.menu) this.focus(!s.focused)
+    })
+    window.addEventListener('pagehide', () => {
+      if (s.saveTimer) s.persist()
+    })
+    window.addEventListener('blur', () => {
+      keys.clear()
+      updateShift()
+      this.precision(false)
+      this.pressed = null
+      drag = null
+      this.lastMouse = null
+    })
+    canvas.oncontextmenu = (e) => e.preventDefault()
+    canvas.ondblclick = (e) => {
+      if (s.editor.enabled && s.editor.kind === 'Face' && !s.menu)
+        s.editor.pick(e, true)
+    }
+    canvas.onpointerdown = (e) => {
+      if (this.transforming || this.ctl.dragging) return
+      if (s.menu) {
+        s.menu = ''
+        s.ui()
+        return
+      }
+      if (s.editor.enabled && e.button === 0) {
+        e.preventDefault()
+        s.editor.pick(e)
+        return
+      }
+      if (s.fly) {
+        this.lockMouse()
+        this.aimed = true
+      } else canvas.setPointerCapture(e.pointerId)
+      e.preventDefault()
+      this.pressed = null
+      drag = { x: e.clientX, y: e.clientY, b: e.button, painted: false }
+      if (e.button === 0 || (s.fly && (e.button === 1 || e.button === 2))) {
+        const tool = clickTool(s, e.button, e.altKey)
+        const hit = this.hit(e, tool)
+        drag.tool = tool
+        drag.painted = s.edit(hit, tool, false)
+        if (s.fly && (tool !== 0 || drag.painted))
+          this.held.use(tool, performance.now())
+        if (s.fly && tool <= 1 && drag.painted && !hit?.ramp) {
+          this.pressed = {
+            tool,
+            slot: s.tool,
+            size: s.size,
+            changed: true,
+            doc: s.doc,
+            next: performance.now() + 365,
+          }
+        }
+        drag.last = hit?.base.join(',')
+      }
+    }
+    canvas.onpointermove = (e) => {
+      this.hover =
+        s.fly || drag?.b || this.ctl.dragging
+          ? null
+          : { clientX: e.clientX, clientY: e.clientY }
+      if (this.ctl.dragging) return
+      if (s.fly) {
+        if (s.menu || locked) return
+        this.pointerLook(e.offsetX, e.offsetY, performance.now())
+        return
+      }
+      if (drag && drag.b !== 0) {
+        const x = e.clientX - drag.x,
+          y = e.clientY - drag.y
+        drag.x = e.clientX
+        drag.y = e.clientY
+        this.aimed = true
+        if (drag?.b === 1) {
+          const speed =
+            (this.distance * 2 * Math.tan((this.cam.fov * Math.PI) / 360)) /
+            this.height
+          this.target.add(
+            new V(-x, y, 0)
+              .applyQuaternion(this.cam.quaternion)
+              .multiplyScalar(speed),
+          )
+          this.orient()
+        } else {
+          this.orbit(x, y)
+        }
+        return
+      }
+      if (drag?.b === 0 && drag.tool <= 2 && !s.slope) {
+        const dx = e.clientX - drag.x,
+          dy = e.clientY - drag.y
+        if (Math.hypot(dx, dy) >= 5) {
+          const hit = this.hit(e, drag.tool)
+          if (hit && hit.base.join(',') !== drag.last) {
+            drag.last = hit.base.join(',')
+            drag.painted = s.edit(hit, drag.tool, drag.painted) || drag.painted
+            drag.x = e.clientX
+            drag.y = e.clientY
+          }
+        }
+      }
+      this.preview(e)
+    }
+    const release = () => {
+      if (this.pressed) this.dirty = true
+      drag = null
+      this.pressed = null
+    }
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', () => {
+      this.lastMouse = null
+      release()
+    })
+    canvas.onpointerleave = () => {
+      this.hover = null
+      if (!locked && s.fly) release()
+      this.lastMouse = null
+      if (!s.fly) {
+        this.cursor.visible = false
+        this.dirty = true
+      }
+    }
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault()
+        const d = Math.sign(e.deltaY)
+        if (e.ctrlKey || e.shiftKey)
+          (s.editor.enabled ? s.editor : s).sizeBy(-d)
+        else if (s.fly || e.altKey) {
+          const count = s.fly ? 7 : slotOrder.length
+          const i = slotOrder.indexOf(s.slot)
+          s.setTool(slotOrder[(i + d + count) % count])
+        } else {
+          this.aimed = true
+          this.distance = clamp(
+            this.distance * Math.exp(clamp(e.deltaY, -150, 150) * 0.0016),
+            0.5,
+            25000,
+          )
+          this.orient()
+          this.light()
+        }
+      },
+      { passive: false },
+    )
+    window.addEventListener('keyup', (e) => {
+      keys.delete(e.code)
+      updateShift()
+      if (e.code === 'KeyC') this.precision(false)
+    })
+    window.addEventListener('keydown', (e) => {
+      if (this.transforming) return
+      if (e.target instanceof HTMLInputElement) {
+        if (e.key === 'Escape' || (e.key === 'Enter' && !e.target.form)) {
+          e.target.blur()
+          if (s.menu === 'help' && e.key === 'Escape') s.menuOpen('help')
+        }
+        return
+      }
+      const k = e.code,
+        ctrl = e.ctrlKey || e.metaKey
+      if (ctrl) {
+        if (!['KeyZ', 'KeyY', 'KeyS', 'KeyD'].includes(k)) return
+        e.preventDefault()
+        if (k === 'KeyS') s.export('voxel')
+        else if (k === 'KeyD') s.add(true)
+        else s.undo(k === 'KeyY' || e.shiftKey)
+        return
+      }
+      if (k === 'Escape') {
+        if (s.fly) this.fly(false)
+        else if (s.editor.enabled && !s.menu) s.editor.setKind('')
+        else if (s.focused && !s.menu) this.focus(true)
+        else {
+          s.menu = ''
+          s.ui()
+        }
+        return
+      }
+      if (s.menu === 'help') return
+      if (
+        [
+          'Space',
+          'ShiftLeft',
+          'ShiftRight',
+          'KeyJ',
+          'KeyW',
+          'KeyA',
+          'KeyS',
+          'KeyD',
+        ].includes(k)
+      ) {
+        e.preventDefault()
+        keys.add(k)
+        updateShift()
+        return
+      }
+      if (k === 'Tab') e.preventDefault()
+      if (e.repeat) return
+      if (/^Digit[0-9]$/.test(k)) s.setTool((Number(k.slice(-1)) + 9) % 10)
+      if (s.editor.enabled && k === 'Delete') {
+        s.editor.remove()
+        return
+      }
+      if (s.slope && !s.editor.enabled) {
+        if (k === 'KeyR') s.turnSlope(1)
+        if (k === 'KeyX') s.turnSlope(0)
+        if (k === 'KeyZ') s.turnSlope(2)
+      }
+      if (k === 'Tab') this.fly(!s.fly)
+      if (k === 'KeyF') this.focus(e.shiftKey || s.focused)
+      if (k === 'Home') this.home()
+      if (k === 'KeyY') {
+        s.mouseSettings(s.sensitivity, !s.invertY)
+        s.toast(s.invertY ? 'Mouse Y reversed' : 'Mouse up looks up')
+      }
+      if (k === 'KeyH') {
+        s.hideItem = !s.hideItem
+        s.refresh()
+      }
+      if (k === 'KeyG') {
+        s.grid = !s.grid
+        s.refresh()
+      }
+      if (k === 'KeyC' && s.fly && s.tool < 2) this.precision(true)
+      else if (!s.editor.enabled && (k === 'KeyC' || k === 'KeyB'))
+        s.menuOpen('color')
+      if (k === 'KeyT') s.selectMode((s.mode + 1) % modes.length)
+      if (k === 'KeyQ' || k === 'BracketLeft')
+        (s.editor.enabled ? s.editor : s).sizeBy(-1)
+      if (k === 'KeyE' || k === 'BracketRight')
+        (s.editor.enabled ? s.editor : s).sizeBy(1)
+      if (e.key === '?') {
+        if (s.fly) this.fly(false)
+        s.menuOpen('help')
+      }
+      if (k === 'Delete' && s.tool >= 4) s.remove()
+    })
+  }
+}

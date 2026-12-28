@@ -1,0 +1,162 @@
+import { BufferGeometry, Float32BufferAttribute } from 'three'
+
+// Each wedge has a signed rise axis and a perpendicular downhill axis.
+// IDs 0-3 keep the original upright +X, +Z, -X, -Z save format.
+export const orientations = []
+for (const axis of [1, 0, 2])
+  for (const sign of [1, -1])
+    for (const way of [1, -1])
+      for (const run of [0, 1, 2])
+        if (run !== axis) orientations.push({ axis, sign, run, way })
+
+// A corner wedge is the intersection of two perpendicular inclines.
+// The second run is the oriented cross product, so turns preserve handedness.
+export const cornerOffset = orientations.length
+orientations.push(...orientations.map((o) => ({ ...o, corner: true })))
+export function cornerRun({ axis, run, way, sign }) {
+  return {
+    run: 3 - axis - run,
+    way: sign * way * ((axis + 1) % 3 === run ? 1 : -1),
+  }
+}
+
+export function rotateWedge(id, around = 1) {
+  const { axis, sign, run, way } = orientations[id]
+  const turn = (a, s) => {
+    if (a === around) return [a, s]
+    const next = 3 - around - a
+    // Preserve R's clockwise +X to +Z turn.
+    const positive = (a === (around + 1) % 3) !== (around === 1)
+    return [next, positive ? s : -s]
+  }
+  const [a, b] = turn(axis, sign),
+    [c, d] = turn(run, way)
+  return orientations.findIndex(
+    (o) =>
+      o.axis === a &&
+      o.sign === b &&
+      o.run === c &&
+      o.way === d &&
+      o.corner === orientations[id].corner,
+  )
+}
+
+export function dimensions(r) {
+  const size = [r[3], r[3], r[3]]
+  const { axis, run } = orientations[r[5]]
+  size[axis] = r[4]
+  // Older projects have square footprints. Extended ramps store both runs.
+  size[run] = r[6] ?? r[3]
+  size[3 - axis - run] = r[7] ?? r[3]
+  return size
+}
+
+// Ramps are immutable. Use an integer half-space for clipping and occupancy,
+// and a projection along the dominant normal for UVs and the precision grid.
+const planes = new WeakMap()
+export function rampPlanes(r) {
+  if (planes.has(r)) return planes.get(r)
+  const o = orientations[r[5]]
+  const result = [makePlane(r, o)]
+  if (o.corner) result.push(makePlane(r, { ...o, ...cornerRun(o) }))
+  planes.set(r, result)
+  return result
+}
+function makePlane(r, o) {
+  const w = dimensions(r)[o.run],
+    h = r[4]
+  const { axis, sign, run, way } = o
+  const coefficients = [0, 0, 0]
+  coefficients[axis] = sign * w
+  coefficients[run] = way * h
+  const offset =
+    sign * w * r[axis] + way * h * r[run] + ((sign + way) * w * h) / 2
+  const length = Math.hypot(w, h)
+  const normal = coefficients.map((v) => v / length)
+  const projection = h === w ? Math.min(run, axis) : h > w ? run : axis
+  const drive = projection === run ? axis : run
+  const plane = {
+    length,
+    run,
+    way,
+    normal,
+    projection,
+    drive,
+    u: (projection + 1) % 3,
+    v: (projection + 2) % 3,
+    intercept: offset / coefficients[projection],
+    shear: -coefficients[drive] / coefficients[projection],
+    distance: (x, y, z) =>
+      offset - coefficients[0] * x - coefficients[1] * y - coefficients[2] * z,
+    low: Math.min(0, sign * w) + Math.min(0, way * h),
+    high: Math.max(0, sign * w) + Math.max(0, way * h),
+  }
+  return plane
+}
+
+export function coverage(r, x, y, z) {
+  let kind = 2
+  for (const plane of rampPlanes(r)) {
+    const distance = plane.distance(x, y, z)
+    if (distance <= plane.low) return 0
+    if (distance < plane.high) kind = 1
+  }
+  return kind
+}
+
+// A unit wedge centered on the brush, used for the first-person hand.
+export function wedge(d) {
+  const shape = new BufferGeometry(),
+    position = [],
+    uv = []
+  const { axis, sign, run, way } = orientations[d]
+  const base = sign > 0 ? 0 : 1
+  const second = orientations[d].corner ? cornerRun(orientations[d]) : null
+  for (let a = 0; a < 3; a++)
+    for (const sign of [-1, 1]) {
+      const b = (a + 1) % 3,
+        c = (a + 2) % 3
+      const corners = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ].map(([u, v]) => {
+        const p = []
+        p[a] = sign > 0 ? 1 : 0
+        p[b] = u
+        p[c] = v
+        let fraction = way > 0 ? 1 - p[run] : p[run]
+        if (second)
+          fraction = Math.min(
+            fraction,
+            second.way > 0 ? 1 - p[second.run] : p[second.run],
+          )
+        p[axis] = base + (p[axis] - base) * fraction
+        return p
+      })
+      if (
+        second &&
+        a === axis &&
+        corners[0][axis] === base &&
+        corners[2][axis] === base
+      )
+        corners.push(corners.shift())
+      for (const ids of [
+        [0, 1, 2],
+        [0, 2, 3],
+      ]) {
+        const tri = ids.map((i) => corners[i])
+        if (new Set(tri.map((p) => p.join())).size < 3) continue
+        if (sign < 0) tri.reverse()
+        for (const p of tri) {
+          position.push(...p.map((x) => x - 0.5))
+          uv.push(p[b], p[c])
+        }
+      }
+    }
+  shape.setAttribute('position', new Float32BufferAttribute(position, 3))
+  shape.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+  shape.computeVertexNormals()
+  return shape
+}

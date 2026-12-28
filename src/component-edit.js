@@ -139,7 +139,7 @@ export class ComponentEdit {
     }
     if (this.current !== g || this.geometry !== m.geometry) {
       this.clear()
-      this.source = g.surface || readSurface(m.geometry)
+      this.source = g.surface && !g.build ? g.surface : readSurface(m.geometry)
       this.current = g
       this.geometry = m.geometry
     }
@@ -379,7 +379,8 @@ export class ComponentEdit {
     }
     const keep = this.op === 'Delete' ? [] : this.selection
     const { op, pivot, basis } = this
-    this.s.update({ surface })
+    // The edited selection used the complete displayed geometry, including new voxels.
+    this.s.update({ surface, build: undefined })
     this.selection = keep
     this.op = op === 'Delete' ? 'Move' : op
     this.basis = basis

@@ -1,9 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { Group, Mesh, Raycaster, Vector3 } from 'three'
+import { surfaceHit } from '../src/placement.js'
 import { geometry } from '../src/mesh.js'
 import { blank, save, load, brush } from '../src/project.js'
 import { Studio } from '../src/studio.js'
 import {
+  groupGeometry,
   readSurface,
   surfaceGeometry,
   region,
@@ -196,4 +199,97 @@ test('locked groups and manual faces survive save, reject invalid indices and pr
     assert.equal(s.edit({ index: 0, base: origin, point: origin }, tool), false)
   s.current.locked = false
   assert.equal(s.edit({ index: 0, base: origin }, 1), false)
+})
+
+function builder(surface) {
+  const doc = blank()
+  doc.groups[0].surface = surface
+  return Object.assign(Object.create(Studio.prototype), {
+    doc,
+    active: 0,
+    tool: 0,
+    fly: true,
+    focused: true,
+    size: 4,
+    color: 0xabcdef,
+    history: [],
+    future: [],
+    refresh() {},
+    toast() {},
+  })
+}
+
+function aim(s, from, dir, tool = 0) {
+  const g = s.current,
+    o = new Group(),
+    m = new Mesh(groupGeometry(g))
+  m.userData.index = 0
+  o.add(m)
+  o.updateMatrixWorld()
+  const ray = new Raycaster(
+    new Vector3(...from),
+    new Vector3(...dir).normalize(),
+  )
+  const hit = surfaceHit(ray, [o], { visible: false }, s, tool)
+  m.geometry.dispose()
+  return hit
+}
+
+test('a saved edited group accepts new voxel brushes without restoring deleted faces', () => {
+  const surface = deleteFaces(cube, panel)
+  const s = builder(surface)
+  const original = s.current.bits
+  const down = (tool = 0) => aim(s, [6, 60, 6], [0, -1, 0], tool)
+  try {
+    const first = down()
+    assert.deepEqual(first.base, [4, 16, 4])
+    assert.ok(s.edit(first))
+    assert.equal(s.groups.length, 1)
+    assert.equal(s.current.surface, surface)
+    assert.equal(s.current.bits, original)
+    assert.deepEqual(down().base, [4, 20, 4])
+    assert.equal(groupGeometry(s.current).attributes.position.count, 66)
+    s.color = 0x345678
+    assert.ok(s.edit(down(2), 2))
+    assert.equal(down(3).color, s.color)
+    s.slope = true
+    s.direction = 24
+    assert.ok(s.edit(down()))
+    const saved = load(save(s.doc)).groups[0]
+    assert.deepEqual(saved.surface, surface)
+    assert.equal(groupGeometry(saved).attributes.position.count, 48)
+    assert.equal(saved.build.cuts.size, s.current.build.cuts.size)
+    s.undo()
+    assert.ok(s.edit(down(1), 1))
+    assert.equal(s.current.build, undefined)
+    assert.equal(s.current.surface, surface)
+    s.undo()
+    assert.ok(s.current.build.size)
+    const bad = JSON.parse(save(s.doc))
+    bad.groups[0].build.bits = [0, -1, 0]
+    assert.throws(() => load(JSON.stringify(bad)))
+  } finally {
+    clearTimeout(s.saveTimer)
+  }
+})
+test('placing on a manually tilted triangle snaps to its nearest grid axis and keeps its vertices', () => {
+  const tilted = {
+    points: [
+      [0, 0, 0],
+      [0, 0, 16],
+      [16, 4, 0],
+    ],
+    faces: [[0, 1, 2, 0x123456, 0, 0, 0, 1, 1, 0]],
+  }
+  const s = builder(tilted)
+  try {
+    const hit = aim(s, [6, 60, 5], [0, -1, 0])
+    assert.deepEqual(hit.base, [4, 1, 4])
+    assert.ok(s.edit(hit))
+    assert.equal(s.current.surface, tilted)
+    assert.equal(groupGeometry(s.current).attributes.position.count, 39)
+    assert.deepEqual(aim(s, [6, 60, 5], [0, -1, 0]).base, [4, 5, 4])
+  } finally {
+    clearTimeout(s.saveTimer)
+  }
 })

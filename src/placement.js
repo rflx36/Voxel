@@ -1,4 +1,5 @@
 import { Vector3, Quaternion, Matrix4 } from 'three'
+import { liveBits } from './project.js'
 import { planSlope } from './slope-placement.js'
 import {
   dimensions as rampDimensions,
@@ -58,28 +59,39 @@ export function surfaceHit(
     }
   }
   const inverse = frame.clone().invert()
+  const support = onGround ? null : s.groups[hit.object.userData.index]
+  const supportBits = support ? liveBits(support) : null
+  // Mesh triangles precede the live voxel triangles in the shared geometry.
+  const manual =
+    !!support?.surface && hit.faceIndex < support.surface.faces.length
   const n = onGround
     ? up.clone().transformDirection(inverse)
     : hit.face.normal.clone()
   const local = world.clone().applyMatrix4(inverse)
-  if (!onGround && group.surface)
-    return {
-      index,
-      point: local.toArray(),
-      base: [0, 0, 0],
-      color: group.surface.faces[hit.faceIndex]?.[3],
-    }
+  if (manual) {
+    if (tool !== 0)
+      return {
+        index,
+        manual: true,
+        point: local.toArray(),
+        base: [0, 0, 0],
+        color: support.surface.faces[hit.faceIndex]?.[3],
+      }
+    // A manually tilted triangle has no ramp metadata. Attach on the
+    // closest local grid axis and snap toward the surface to avoid a gap.
+    const abs = n.toArray().map(Math.abs)
+    const a = abs.indexOf(Math.max(...abs)),
+      sgn = Math.sign(n.getComponent(a))
+    n.set(0, 0, 0).setComponent(a, sgn)
+    const depth = local.getComponent(a)
+    local.setComponent(a, sgn * Math.floor(sgn * depth + epsilon))
+  }
   const diagonal = unitAxis(n) < 0
   let axis = unitAxis(n)
   const cell = local.clone().addScaledVector(n, -0.005).floor()
   // A ray exactly along a voxel edge can round to the empty neighbor.
   // Move infinitesimally toward the triangle interior in that case.
-  const support = onGround ? null : s.groups[hit.object.userData.index]
-  if (
-    support &&
-    !support.surface &&
-    bitAt(support.bits, ...cell.toArray()) == null
-  ) {
+  if (support && !manual && bitAt(supportBits, ...cell.toArray()) == null) {
     const { a, b, c } = hit.face,
       pos = hit.object.geometry.attributes.position
     const center = new Vector3()
@@ -90,7 +102,7 @@ export function surfaceHit(
       .lerp(center.divideScalar(3), 1e-7)
       .addScaledVector(n, -0.005)
       .floor()
-    if (bitAt(support.bits, ...cell.toArray()) == null) return
+    if (bitAt(supportBits, ...cell.toArray()) == null) return
   }
   let previous, selectedPlane
   if (diagonal) {
@@ -101,7 +113,7 @@ export function surfaceHit(
         for (const dz of [0, 1, -1]) {
           if (previous) break
           const q = [p[0] + dx, p[1] + dy, p[2] + dz]
-          const r = cutAt(support.bits, ...q)
+          const r = cutAt(supportBits, ...q)
           if (
             r &&
             q.every(
@@ -123,7 +135,8 @@ export function surfaceHit(
     if (!previous) return
     axis = orientations[previous[5]].axis
   }
-  const color = support ? bitAt(support.bits, ...cell.toArray()) : undefined
+  const color =
+    support && !manual ? bitAt(supportBits, ...cell.toArray()) : undefined
   const w = tool === 3 || tool === 7 ? 1 : s.size
   const fine = s.fly && s.precision && s.tool < 2 && tool < 2
   const sign = Math.sign(n.getComponent(axis))
@@ -177,6 +190,7 @@ export function surfaceHit(
     const runs = facing.corner ? [facing, cornerRun(facing)] : [facing]
     const againstBase =
       !onGround &&
+      !manual &&
       ((axis === facing.axis && sign === facing.sign) ||
         runs.some((p) => axis === p.run && sign === p.way))
     let growAxis = axis,
@@ -205,7 +219,7 @@ export function surfaceHit(
       }
     }
     ramp = planSlope(
-      newGroup ? new Map() : group.bits,
+      newGroup ? new Map() : liveBits(group),
       base,
       w,
       s.direction ?? 0,
@@ -240,7 +254,14 @@ export function surfaceHit(
     }
   }
   const face = fine
-    ? { frame, axis, sign, plane, cell: cell.toArray(), bits: support?.bits }
+    ? {
+        frame,
+        axis,
+        sign,
+        plane,
+        cell: cell.toArray(),
+        bits: manual ? undefined : supportBits,
+      }
     : undefined
   if (face && diagonal) {
     const { projection, drive, intercept, shear } = selectedPlane

@@ -255,7 +255,9 @@ function Groups() {
       0,
     ) ?? 0
   const bits = s.groups.reduce(
-    (n, g) => n + (g.visible ? bitCount(g.bits) : 0),
+    (n, g) =>
+      n +
+      (g.visible ? bitCount(g.bits) + (g.build ? bitCount(g.build) : 0) : 0),
     0,
   )
   return (
@@ -767,8 +769,9 @@ function Help() {
           In free cursor mode, choose Vertex, Edge or Face. Shift-click adds to
           the selection. Double-click a face for a flat region. Q and E adjust
           the grid. Drag the handles or enter offsets. Anchor sets a pivot and
-          its axes. Rotations use 15° steps. Restore voxels undoes all mesh
-          edits on the group.
+          its axes. Rotations use 15° steps. You can build on edited meshes.
+          Restore voxels discards changes and blocks added after the first mesh
+          edit.
         </p>
         <p>
           Choose a group with Select. F dims and locks other groups. Press F

@@ -67,9 +67,9 @@ export function ComponentModes({ s }) {
       {s.current.surface && (
         <button
           className="panel restore"
-          title="Revert all mesh edits on this group to resume voxel building (undoable)"
+          title="Return to the voxels before the first mesh edit, discarding later edits and blocks (undoable)"
           disabled={s.current.locked}
-          onClick={() => s.update({ surface: undefined })}
+          onClick={() => s.update({ surface: undefined, build: undefined })}
         >
           <Undo2 />
           Restore voxels

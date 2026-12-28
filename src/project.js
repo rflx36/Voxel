@@ -85,6 +85,11 @@ export const blank = () => ({
   ],
 })
 
+// After a mesh edit the original map is a restore point only. A fresh
+// voxel map in the same local space handles subsequent brush strokes.
+const emptyBits = new Map()
+export const liveBits = (g) => (g.surface ? (g.build ?? emptyBits) : g.bits)
+export const groupCells = (g) => g.bits.size + (g.build?.size ?? 0)
 const runs = new WeakMap()
 function encode(bits) {
   if (runs.has(bits)) return runs.get(bits)
@@ -105,6 +110,12 @@ export const save = (scene) =>
     name: scene.name,
     groups: scene.groups.map((g) => ({
       ...g,
+      build: g.build
+        ? {
+            bits: encode(g.build),
+            cuts: g.build.cuts ? [...g.build.cuts] : undefined,
+          }
+        : undefined,
       bits: encode(g.bits),
       cuts: g.bits.cuts ? [...g.bits.cuts] : undefined,
     })),
@@ -130,17 +141,7 @@ export function load(data) {
   )
   const isColor = (c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff
   let count = 0
-  for (const g of doc.groups) {
-    check(g.locked === undefined || typeof g.locked === 'boolean')
-    check(g.surface === undefined || validSurface(g.surface))
-    check(name(g.name) && typeof g.visible === 'boolean')
-    for (const v of [g.position, g.pivot, g.rotation])
-      check(
-        Array.isArray(v) &&
-          v.length === 3 &&
-          v.every((x) => Number.isFinite(x) && Math.abs(x) < 1e7),
-      )
-    const data = g.bits
+  function decode(data, storedCuts) {
     check(Array.isArray(data) && data.length % 3 === 0)
     const bits = new Map()
     for (let i = 0; i < data.length; i += 3) {
@@ -166,14 +167,14 @@ export function load(data) {
       )
       for (let j = 0; j < n; j++) bits.set(k + j, c)
     }
-    if (g.cuts != null) {
+    if (storedCuts != null) {
       check(
         doc.version === 2 &&
-          Array.isArray(g.cuts) &&
-          g.cuts.length <= bits.size * 8,
+          Array.isArray(storedCuts) &&
+          storedCuts.length <= bits.size * 8,
       )
       const cuts = new Map()
-      for (const item of g.cuts) {
+      for (const item of storedCuts) {
         check(Array.isArray(item) && item.length === 2)
         const [id, r] = item
         check(
@@ -209,9 +210,25 @@ export function load(data) {
         cuts.set(id, r)
       }
       if (cuts.size) bits.cuts = cuts
-      delete g.cuts
     }
-    g.bits = bits
+    return bits
+  }
+  for (const g of doc.groups) {
+    check(g.locked === undefined || typeof g.locked === 'boolean')
+    check(g.surface === undefined || validSurface(g.surface))
+    check(name(g.name) && typeof g.visible === 'boolean')
+    for (const v of [g.position, g.pivot, g.rotation])
+      check(
+        Array.isArray(v) &&
+          v.length === 3 &&
+          v.every((x) => Number.isFinite(x) && Math.abs(x) < 1e7),
+      )
+    g.bits = decode(g.bits, g.cuts)
+    delete g.cuts
+    if (g.build !== undefined) {
+      check(g.surface && g.build && doc.version === 2)
+      g.build = decode(g.build.bits, g.build.cuts)
+    }
     if (doc.version === 1) upgradeCoordinates(g)
   }
   doc.version = 2

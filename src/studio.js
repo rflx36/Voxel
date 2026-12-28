@@ -3,7 +3,17 @@ import { Vector3 } from 'three'
 import { CHECKER } from './checker.js'
 import { exportModel } from './export.js'
 import { shrine } from './shrine.js'
-import { blank, save, load, group, anchor, vec, brush } from './project.js'
+import {
+  blank,
+  save,
+  load,
+  group,
+  anchor,
+  vec,
+  brush,
+  liveBits,
+  groupCells,
+} from './project.js'
 import { BLOCK } from './mesh.js'
 
 export const tools = [
@@ -140,9 +150,10 @@ export class Studio {
       let stored = 0
       for (let i = this.history.length - 1; i >= 0; i--) {
         for (const g of this.history[i].doc.groups)
-          if (!seen.has(g.bits)) {
-            seen.add(g.bits)
-            stored += g.bits.size
+          for (const bits of [g.bits, g.build]) {
+            if (!bits || seen.has(bits)) continue
+            seen.add(bits)
+            stored += bits.size
           }
         if (stored > 3500000) {
           this.history.splice(0, i + 1)
@@ -250,8 +261,10 @@ export class Studio {
     if (this.fly && copy) this.view.fly(false)
     if (
       copy &&
-      this.groups.reduce((n, g) => n + g.bits.size, this.current.bits.size) >
-        2000000
+      this.groups.reduce(
+        (n, g) => n + groupCells(g),
+        groupCells(this.current),
+      ) > 2000000
     )
       return this.toast('Project limit reached')
     if (this.groups.length >= 256) return this.toast('Group limit reached')
@@ -319,8 +332,12 @@ export class Studio {
       this.toast('Unlock this group to edit it')
       return false
     }
-    if (tool < 3 && g.surface) {
-      this.toast('Mesh edited. Add a group or restore voxels to build.')
+    if ((tool === 1 || tool === 2) && g.surface && (hit.manual || !g.build)) {
+      this.toast(
+        tool === 1
+          ? 'Use Face and Delete to remove edited triangles.'
+          : 'Paint applies to new voxels on this mesh.',
+      )
       return false
     }
     if (tool === 3) {
@@ -338,26 +355,29 @@ export class Studio {
       return false
     }
     if (tool === 2 && this.mode === CHECKER) this.selectMode(1)
+    const current = liveBits(g)
     const bits = brush(
-      g.bits,
+      current,
       base,
       this.size,
       this.color,
       tools[tool],
       tool === 0 ? hit.ramp : null,
     )
-    if (bits === g.bits) return false
+    if (bits === current) return false
     if (
-      bits.size > g.bits.size &&
-      this.groups.reduce((n, h) => n + h.bits.size, 0) +
+      bits.size > current.size &&
+      this.groups.reduce((n, h) => n + groupCells(h), 0) +
         bits.size -
-        g.bits.size >
+        current.size >
         2000000
     ) {
       this.toast('Project limit reached')
       return false
     }
-    const patch = { bits, visible: true }
+    const patch = g.surface
+      ? { build: bits.size ? bits : undefined, visible: true }
+      : { bits, visible: true }
     if (hit.first) Object.assign(patch, hit.first)
     else if (!g.bits.size)
       Object.assign(

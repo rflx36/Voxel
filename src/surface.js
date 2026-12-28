@@ -7,6 +7,8 @@ import {
   Euler,
   MathUtils,
 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { geometry } from './mesh.js'
 import { checkerUV } from './checker.js'
 
 const vec = (p) => new Vector3(...p)
@@ -68,6 +70,19 @@ export function validSurface(s) {
     )
   )
 }
+// Keep triangle order stable for picking, GLB export and component edits.
+export function groupGeometry(g, merged = false) {
+  if (!g.surface) return geometry(g.bits, merged)
+  const surface = surfaceGeometry(g.surface)
+  if (!g.build?.size) return surface
+  const blocks = geometry(g.build)
+  const combined = mergeGeometries([surface, blocks])
+  combined.computeBoundingBox()
+  surface.dispose()
+  blocks.dispose()
+  return combined
+}
+
 export function surfaceGeometry({ points, faces }) {
   const g = new BufferGeometry(),
     pos = [],

@@ -14,7 +14,11 @@ export async function exportModel(groups, geometryFor, checked = false) {
   })
   try {
     groups.forEach((g, i) => {
-      if (!g.visible || !g.bits.size || g.surface?.faces.length === 0) return
+      if (
+        !g.visible ||
+        (!g.build?.size && (!g.bits.size || g.surface?.faces.length === 0))
+      )
+        return
       const preview = geometryFor(i)
       const local =
         !checked && !g.surface && preview.userData.mergedColors

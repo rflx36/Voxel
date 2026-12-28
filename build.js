@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 const { outputFiles } = await build({
   entryPoints: ['src/main.jsx'],
@@ -26,6 +26,9 @@ const licenses = [
   .join('\n\n')
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voxel Studio</title><style>${css}</style></head><body><div id="root"></div><script>${js}</script></body></html><!--${licenses.replaceAll('--', '—')}-->`
 writeFileSync('Voxel.html', html)
+mkdirSync('dist', { recursive: true })
+writeFileSync('dist/index.html', html)
+copyFileSync('Bonechoir.html', 'dist/Bonechoir.html')
 if (process.argv.includes('--serve')) {
   createServer((req, res) => {
     if (!['/', '/Voxel.html'].includes(req.url.split('?')[0])) {

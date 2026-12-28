@@ -1,8 +1,8 @@
 import { ComponentEdit } from './component-edit.js'
-import { surfaceGeometry } from './surface.js'
+import { groupGeometry } from './surface.js'
 import * as T from 'three'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
-import { geometry, BLOCK } from './mesh.js'
+import { BLOCK } from './mesh.js'
 import { BrushOutline } from './outline.js'
 import { CHECKER, checker, CLAY_WIRE } from './checker.js'
 import { FaceGrid } from './face-grid.js'
@@ -276,11 +276,15 @@ export class View {
       const m = o.children[0]
       const merged =
         !g.surface && !edit.enabled && (s.mode === CHECKER || s.mode >= 3)
-      if (o.bits !== g.bits || o.surface !== g.surface || o.merged !== merged) {
+      if (
+        o.bits !== g.bits ||
+        o.build !== g.build ||
+        o.surface !== g.surface ||
+        o.merged !== merged
+      ) {
         m.geometry.dispose()
-        m.geometry = g.surface
-          ? surfaceGeometry(g.surface)
-          : geometry(g.bits, merged)
+        m.geometry = groupGeometry(g, merged)
+        o.build = g.build
         o.surface = g.surface
         o.merged = merged
         o.bits = g.bits
@@ -561,11 +565,7 @@ export class View {
     // The eye or the floor can block a placement while the face is still carvable.
     const surface = hit ?? (s.precision && tool === 0 ? this.hit(e, 1) : null)
     if (surface?.face) this.faceGrid.show(surface, tool)
-    if (
-      !hit ||
-      (!hit.newGroup &&
-        (s.groups[hit.index]?.locked || s.groups[hit.index]?.surface))
-    )
+    if (!hit || hit.manual || (!hit.newGroup && s.groups[hit.index]?.locked))
       return
     const { position, rotation, w } = hit
     cursor.visible = true

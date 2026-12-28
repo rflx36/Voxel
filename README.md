@@ -76,7 +76,9 @@ Press **Tab** for a free cursor and choose **Vertex**, **Edge** or **Face** unde
 - **Edge** also rotates. Choose **Anchor** to drag the pivot or enter its local position and axis angles. Choose **Rotate** to turn about those axes in 15° steps. The result snaps to the local bit grid.
 - **Face** selects triangles. Double-click or choose **Planar** to expand to a connected flat panel. Move and rotate work like Edge. **Extrude** adds side walls around the selection perimeter. Enter a depth or drag an axis. **Delete** removes the selection and any unused vertices and edges. Turn **Cull** off to see both sides of open surfaces.
 
-The first mesh change keeps the original voxels as a restore point. The bit count includes those original voxels. The triangle count and GLB use the edited mesh. Continue building in another group or choose **Restore voxels** to discard all mesh edits on that group and resume voxel tools. Ctrl Z also undoes a restore.
+After a mesh edit, select **1**, **9** or **0** and keep building on the edited surface or grass. New blocks stay in the same group and can be painted and carved. On a tilted triangle, placement snaps along the closest local grid axis and can overlap the slope. Voxel merging runs among the new blocks. The next mesh change incorporates those blocks into the edited triangles. Use Face and Delete to remove edited triangles.
+
+**Restore voxels** returns the group to its state before the first mesh edit and discards later mesh changes and additions. Ctrl Z undoes a restore. The bit count includes the original restore point and current voxel additions. The triangle count and GLB use the displayed mesh.
 
 ## Geometry and files
 
@@ -93,4 +95,8 @@ The file format supports up to 256 groups and 2 million occupied 2 × 2 × 2 cel
 ## Source
 
 Run npm ci with Node.js 22 or later. Run npm test for geometry, project round-trip and GLB checks. Run npm run build to generate Voxel.html, or npm run dev to build and serve it on http://127.0.0.1:4196/. Rebuild and refresh after source changes. The HTML includes the license notices for bundled dependencies.
+
+## Deploying on Vercel
+
+Import the repository at its root with the **Other** framework preset. The included `vercel.json` runs `npm run build` and publishes `dist`. The build writes the editor to `dist/index.html` for the website and `Voxel.html` for offline use. No environment variables are required. Browser autosaves are local to each site, so use Save and Open to move a project between the desktop file and the hosted editor.
 

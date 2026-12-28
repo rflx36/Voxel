@@ -752,11 +752,12 @@ function Help() {
         <p>
           Select Slope with 9 or Corner wedge with 0. X, R and Z turn it 90°
           around the group's X, Y and Z axes. The two directions show how it
-          grows and which way it slopes. Place on top to grow taller or in front
-          to grow longer. On a matching incline, aim high to raise it or low to
-          extend the front. The rainbow traces the incoming face before merging.
-          Hold Shift to place separately. In flight, Shift also lowers you. Add
-          Space to hold your height. J descends without changing placement.
+          grows and which way it slopes. Cubes stay intact. Wedges merge only
+          when the type and rotation match. Aim high to raise the incline or low
+          to extend the front. The rainbow traces the incoming face before
+          merging. Hold Shift to place separately. In flight, Shift also lowers
+          you. Add Space to hold your height. J descends without changing
+          placement.
         </p>
         <p>
           Each block holds 16 × 16 × 16 bits. Q halves brush size and movement

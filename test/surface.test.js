@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, Mesh, Raycaster, Vector3 } from 'three'
 import { surfaceHit } from '../src/placement.js'
-import { geometry } from '../src/mesh.js'
+import { geometry, bitAt } from '../src/mesh.js'
 import { blank, save, load, brush } from '../src/project.js'
 import { Studio } from '../src/studio.js'
 import {
@@ -257,7 +257,8 @@ test('a saved edited group accepts new voxel brushes without restoring deleted f
     assert.ok(s.edit(down()))
     const saved = load(save(s.doc)).groups[0]
     assert.deepEqual(saved.surface, surface)
-    assert.equal(groupGeometry(saved).attributes.position.count, 48)
+    assert.equal(bitAt(saved.build, 6, 19, 6), s.color)
+    assert.equal(groupGeometry(saved).attributes.position.count, 66)
     assert.equal(saved.build.cuts.size, s.current.build.cuts.size)
     s.undo()
     assert.ok(s.edit(down(1), 1))

@@ -327,7 +327,11 @@ test('Shift descends in flight and keeps wedges separate even when Space cancels
   try {
     for (const fly of [true, false])
       for (const direction of [1, 25]) {
-        const g = blank().groups[0],
+        const ramp = [0, 0, 0, 16, 16, direction]
+        const g = group(
+            'Matching wedge',
+            brush(new Map(), [0, 0, 0], 16, 0, 'Place', ramp),
+          ),
           o = new T.Group()
         const m = new T.Mesh(geometry(g.bits))
         m.userData.index = 0
@@ -360,7 +364,7 @@ test('Shift descends in flight and keeps wedges separate even when Space cancels
           }),
         }
         const cam = new T.PerspectiveCamera()
-        cam.position.set(8, 8, 64)
+        cam.position.set(4, 8, 64)
         cam.updateMatrixWorld()
         const view = {
           s,

@@ -1,8 +1,7 @@
 import { bitAt, cutAt } from './mesh.js'
 import { coverage, dimensions, orientations, rampPlanes } from './ramp.js'
 
-// Accept a stack only if the area being reshaped is a complete support or
-// the intact previous wedge. Never refill carved holes or consume other pieces.
+// Only an intact wedge can grow. Leave carved holes and nearby blocks alone.
 function matches(bits, base, extent, expected) {
   for (let i = 0; i < extent[0]; i++)
     for (let k = 0; k < extent[2]; k++)
@@ -93,12 +92,12 @@ export function planSlope(
   size,
   direction,
   merge,
-  againstBase,
   previous,
   axis = orientations[direction].axis,
   sign = orientations[direction].sign,
 ) {
   if (previous) {
+    // The orientation ID includes both the wedge type and its full rotation.
     if (!merge || direction !== previous[5])
       return adjacent(bits, previous, base, size, direction, axis, sign)
     const key = [...previous, size, axis, sign].join()
@@ -121,11 +120,5 @@ export function planSlope(
   }
   const cube = [size, size, size]
   if (!matches(bits, base, cube, 0)) return
-  if (merge && againstBase) {
-    const support = base.slice()
-    support[axis] -= sign * size
-    if (matches(bits, support, cube, 2))
-      return extend([...support, size, size, direction], size, axis, sign)
-  }
   return [...base, size, size, direction]
 }

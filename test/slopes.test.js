@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { brush, group, blank, load, save } from '../src/project.js'
-import { geometry, cutAt } from '../src/mesh.js'
+import { geometry, cutAt, bitAt } from '../src/mesh.js'
 import { planSlope } from '../src/slope-placement.js'
 import { surfaceHit } from '../src/placement.js'
 import { BrushOutline, traceTarget } from '../src/outline.js'
@@ -59,7 +59,7 @@ test('rotated corner wedges stack across different sizes without introducing sea
   for (let d = 24; d < 48; d++) {
     const r = [0, 0, 0, 4, 4, d]
     const bits = add(r)
-    const next = planSlope(bits, [0, 0, 0], 2, d, true, true, r)
+    const next = planSlope(bits, [0, 0, 0], 2, d, true, r)
     assert.equal(next[4], 6)
     const scene = { name: 'Corner', groups: [group('g', add(next, bits))] }
     checkShape(geometry(load(save(scene)).groups[0].bits), 32, 6)
@@ -85,10 +85,9 @@ test('quarter turns reach every signed stack and run axis, and preserve R yaw', 
 test('side and ceiling stacks keep the anchor end fixed and survive save, precision hits and stacking', () => {
   for (const [d, { axis, sign }] of orientations.entries()) {
     if (d >= 24) continue
-    const block = brush(new Map(), [0, 0, 0], 4, 0, 'Place')
-    const start = [0, 0, 0]
-    start[axis] = sign * 4
-    const r = planSlope(block, start, 4, d, true, true)
+    const first = [0, 0, 0, 4, 4, d]
+    const block = add(first)
+    const r = planSlope(block, [0, 0, 0], 4, d, true, first)
     const bits = add(r, block)
     checkShape(geometry(bits), 64, 8)
     const restored = load(
@@ -179,18 +178,19 @@ test('carve and paint preserve fractional planes and do not change previous snap
   assert.equal(cutAt(carved, 10, 10, 5), undefined)
   const painted = brush(carved, [4, 4, 0], 4, 0x885511, 'Paint')
   checkShape(geometry(painted), 3712)
-  assert.equal(planSlope(carved, [], 2, 0, true, false, r), undefined)
+  assert.equal(planSlope(carved, [], 2, 0, true, r), undefined)
   checkShape(geometry(full), 4096, 8)
 })
 test('cap, stack, different-height neighbors and cube fill leave closed surfaces', () => {
   const cube = brush(new Map(), [0, 0, 0], 8, 0, 'Place')
-  const cap = planSlope(cube, [0, 8, 0], 8, 0, false, true)
-  checkShape(geometry(add(cap, cube)), 768, 12)
-  const stack = planSlope(cube, [0, 8, 0], 8, 0, true, true)
-  assert.deepEqual(stack, [0, 0, 0, 8, 16, 0])
-  const bits = add(stack, cube)
+  const cap = planSlope(cube, [0, 8, 0], 8, 0, true)
+  const capped = add(cap, cube)
+  checkShape(geometry(capped), 768, 12)
+  const stack = planSlope(capped, [0, 8, 0], 8, 0, true, cap)
+  assert.deepEqual(stack, [0, 8, 0, 8, 16, 0])
+  const bits = add(stack, capped)
   for (let d = 0; d < 4; d++)
-    checkShape(geometry(add([0, 0, 8, 8, 8, d], bits)), 768)
+    checkShape(geometry(add([0, 0, 8, 8, 8, d], bits)), 1280)
   const filled = brush(add([0, 0, 0, 8, 8, 0]), [0, 0, 0], 8, 0, 'Place')
   assert.equal(filled.cuts, undefined)
   checkShape(geometry(filled), 512, 12)
@@ -239,29 +239,29 @@ test('top and diagonal hits, mixed size stacking, undo and redo', () => {
   }
   try {
     const first = hit(7, 7)
-    assert.deepEqual(first.ramp, [0, 0, 0, 16, 32, 0])
+    assert.deepEqual(first.ramp, [0, 16, 0, 16, 16, 0])
     assert.ok(s.edit(first, 0, false))
     s.size = 8
     const next = hit(7.5, 7.5)
-    assert.deepEqual(next.ramp, [0, 0, 0, 16, 40, 0])
+    assert.deepEqual(next.ramp, [0, 16, 0, 16, 24, 0])
     s.fly = true
     s.precision = true
     const grid = new FaceGrid()
     const precise = hit(7.5, 7.5)
     grid.show(precise, 0)
     grid.updateMatrixWorld()
-    const p = grid.worldToLocal(new T.Vector3(7.5, 17, 7.5))
+    const p = grid.worldToLocal(new T.Vector3(7.5, 24.5, 7.5))
     assert.ok(Math.abs(p.z) < 1e-6)
     assert.equal(
       grid.material.uniforms.mask.value.image.data.filter(Boolean).length,
-      16 * 32,
+      16 * 16,
     )
     assert.ok(s.edit(next, 0, false))
-    checkShape(geometry(s.current.bits), 5120, 8)
+    checkShape(geometry(s.current.bits, true), 7168, 12)
     s.undo()
-    checkShape(geometry(s.current.bits), 4096, 8)
+    checkShape(geometry(s.current.bits, true), 6144, 12)
     s.undo(true)
-    checkShape(geometry(s.current.bits), 5120, 8)
+    checkShape(geometry(s.current.bits, true), 7168, 12)
   } finally {
     clearTimeout(s.saveTimer)
   }
@@ -306,7 +306,7 @@ function aim(
     tool,
   )
 }
-test('front and top auto-merge in local axes for every tool rotation, Shift keeps solid support', () => {
+test('all wedge types and rotations preserve the supporting cube on top and in front', () => {
   const cube = brush(new Map(), [0, 0, 0], 4, 0, 'Place')
   for (const [d, o] of orientations.entries()) {
     const r = [0, 0, 0, 4, 4, d]
@@ -321,18 +321,23 @@ test('front and top auto-merge in local axes for every tool rotation, Shift keep
       const auto = aim(cube, point, normal, d)
       assert.ok(auto?.ramp)
       assert.equal(auto.ramp[5], d)
-      assert.equal(dimensions(auto.ramp)[axis], 8)
+      assert.deepEqual(dimensions(auto.ramp), [4, 4, 4])
       const model = add(auto.ramp, cube)
       const restored = load(
         save({ name: 'front', groups: [group('wedge', model)] }),
       )
       checkShape(
         geometry(restored.groups[0].bits),
-        128 / (o.corner ? 3 : 2),
-        o.corner ? 6 : 8,
+        64 + 64 / (o.corner ? 3 : 2),
       )
       const separate = aim(cube, point, normal, d, 4, true)
-      assert.deepEqual(dimensions(separate.ramp), [4, 4, 4])
+      assert.deepEqual(auto.ramp, separate.ramp)
+      for (let x = 0; x < 4; x++)
+        for (let y = 0; y < 4; y++)
+          for (let z = 0; z < 4; z++) {
+            assert.equal(bitAt(model, x, y, z), 0)
+            assert.equal(cutAt(model, x, y, z), undefined)
+          }
       assert.deepEqual(
         separate.ramp.slice(0, 3),
         normal.map((v) => v * 4),
@@ -359,12 +364,48 @@ test('a ray from the front lengthens a wedge, top raises it, Shift and different
     assert.deepEqual(dimensions(above.ramp), [4, 6, 4])
     const separate = aim(bits, point, [0, 1, 0], d, 4, true)
     assert.deepEqual(separate.ramp, [0, 4, 0, 4, 4, d])
+    const differentType = aim(bits, point, [0, 1, 0], d === 0 ? 24 : 0)
+    assert.deepEqual(differentType.ramp, [0, 4, 0, 4, 4, d === 0 ? 24 : 0])
     const other = aim(bits, point, [0, 1, 0], d + 1)
     assert.equal(other.ramp[5], d + 1)
     assert.equal(other.ramp[1], 4)
     const edges = traceTarget(separate.target)
     assert.equal(edges.length, 24)
     for (let i = 0; i < edges.length; i += 3) assert.equal(edges[i + 1], -0.5)
+  }
+})
+test('only identical shape and rotation may enlarge an existing wedge', () => {
+  for (const [d, o] of orientations.entries()) {
+    const source = [0, 0, 0, 4, 4, d],
+      bits = add(source)
+    for (const other of [
+      d,
+      ...[0, 1, 2].map((axis) => rotateWedge(d, axis)),
+      d < 24 ? d + 24 : d - 24,
+    ]) {
+      const result = planSlope(
+        bits,
+        [0, 0, 0],
+        4,
+        other,
+        true,
+        source,
+        o.axis,
+        o.sign,
+      )
+      if (other === d) {
+        assert.equal(result[4], 8)
+        assert.equal(result[5], d)
+      } else if (result) {
+        assert.equal(result[5], other)
+        assert.equal(result[4], 4)
+        assert.equal(result[o.axis], o.sign * 4)
+        assert.deepEqual(
+          result,
+          planSlope(bits, [0, 0, 0], 4, other, false, source, o.axis, o.sign),
+        )
+      }
+    }
   }
 })
 test('at the toe the next wedge previews a square then a triangle after R, on the same join', () => {

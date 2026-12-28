@@ -188,11 +188,6 @@ export function surfaceHit(
     if (diagonal && empty) return
     const facing = orientations[s.direction ?? 0]
     const runs = facing.corner ? [facing, cornerRun(facing)] : [facing]
-    const againstBase =
-      !onGround &&
-      !manual &&
-      ((axis === facing.axis && sign === facing.sign) ||
-        runs.some((p) => axis === p.run && sign === p.way))
     let growAxis = axis,
       growSign = sign
     if (diagonal) {
@@ -224,7 +219,6 @@ export function surfaceHit(
       w,
       s.direction ?? 0,
       !separate,
-      againstBase,
       previous,
       growAxis,
       growSign,

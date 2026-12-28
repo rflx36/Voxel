@@ -1,0 +1,10 @@
+[
+  {"op":"group.create","name":"Gate","position":[32,0,0]},
+  {"op":"fill","shape":"cube","at":[0,0,0],"size":8,"count":[5,3,1],"color":"#A3B5D8"},
+  {"op":"delete","at":[8,0,0],"extent":[24,16,8]},
+  {"op":"fill","shape":"wedge","at":[8,24,0],"size":8,"count":[3,1,1],"rotation":[0,90,0],"color":"#EF8797"},
+  {"op":"place","shape":"corner_wedge","at":[0,24,0],"size":8,"rotation":[0,180,0],"color":"#FFBC88"},
+  {"op":"place","shape":"corner_wedge","at":[32,24,0],"size":8,"rotation":[0,90,0],"color":"#FFBC88"},
+  {"op":"group.anchor","at":[20,0,4]},
+  {"op":"group.rotate","rotation":[0,30,0]}
+]

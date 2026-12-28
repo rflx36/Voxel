@@ -16,6 +16,7 @@ const js = outputFiles
 const css = outputFiles.find((f) => f.path.endsWith('css')).text
 const licenses = [
   'three',
+  'zod',
   'react',
   'react-dom',
   'scheduler',

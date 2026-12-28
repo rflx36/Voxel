@@ -58,7 +58,7 @@ Aim near the high end of an intact matching incline to raise it or near the low 
 
 **Hold Shift** to keep the original support intact and place a separate wedge in the same mesh group. Release Shift to resume automatic merging. In flight, Shift also makes you descend. Hold **Shift + Space** to keep your height while placing separately, or use **J** to descend with merging enabled. Free cursor placement keeps the camera still when you hold Shift. Carve and paint work on individual cells along a slope. A cube placed into a sloped cell fills its remaining volume. The bit count includes partially occupied cells.
 
-**Clay + Wire** draws visible triangle edges in black over a shaded clay surface. A single solid wedge has five faces and eight triangles. Checker, Clay and the wire previews merge coplanar patches across hidden paint boundaries. Shaded, Flat color and mesh editing keep the color boundaries so the painted areas stay intact. The wire overlay stays out of GLB files and triangle counts.
+**Clay + Wire** draws visible triangle edges in black over a shaded clay surface. A single solid wedge has five faces and eight triangles. All six previews and Vertex, Edge and Face editing share the same geometry. Mixed-color panels use a nearest-filtered paint texture, so selecting a component keeps the same triangle layout. The wire overlay stays out of GLB files and triangle counts.
 
 ## Building and transforms
 
@@ -82,15 +82,76 @@ After a mesh edit, select **1**, **9** or **0** and keep building on the edited 
 
 ## Geometry and files
 
-Each edit rebuilds the affected group's surface. Hidden neighbors are removed. On each plane, exterior loops and holes are extracted per color, straight runs are simplified and the resulting polygons are triangulated. A flat rectangular region uses two triangles across any number of joined blocks. Degenerate contours that fail area validation use a rectangle fallback. The algorithm preserves separate colors and independently transformable groups. It does not guarantee a globally minimal mesh across boundaries or degenerate cases.
+Each edit rebuilds the affected group's surface. Hidden neighbors are removed. On each plane, exterior loops and holes are extracted across colors, straight runs are simplified and the resulting polygons are triangulated. A flat rectangular region uses two triangles across any number of joined blocks. Degenerate contours that fail area validation use a rectangle fallback. The editor packs paint into a per-group texture with a one-pixel border around each tile. If an unusually large group exceeds the 4096 × 4096 texture budget, it keeps separate color faces to preserve the paint. Existing manually edited triangles stay intact. It does not guarantee a globally minimal mesh across boundaries or degenerate cases.
 
-- **.voxel** preserves edited surfaces, locks, wedge orientations, slope cuts, bit colors, groups, visibility, rotations, positions and pivots.
-- **.glb** exports visible, nonempty groups as individual meshes with pivot origins. Checker mode embeds a repeating black-and-white texture. Other modes export the stored vertex colors. One block equals one glTF unit. Import with Blender's glTF importer. Use material preview or vertex colors to see the palette.
+- **.voxel** preserves edited surfaces, paint tiles, locks, wedge orientations, slope cuts, bit colors, groups, visibility, rotations, positions and pivots.
+- **.glb** exports visible, nonempty groups as individual meshes with pivot origins. **Optimized model** uses the painted colors from any preview. It embeds a PNG with UVs for mixed-color panels and uses vertex colors where a texture is unnecessary. **Checker model** exports the same mesh with a repeating black-and-white texture. One block equals one glTF unit. Import with Blender's glTF importer. Use material preview or vertex colors to see the palette.
 - **.png** captures the viewport with transparency, without the grass, sky, grid, hotbar, crosshair or transform handles.
 
 Older 8-bit projects open automatically at the new resolution. Each old bit fills eight new bits. World dimensions, group origins and rotations stay the same. Local pivot and position values double because their units are now half as large. The editor keeps its new autosave separate from the previous version. New .voxel files require the updated editor.
 
 The file format supports up to 256 groups and 2 million occupied 2 × 2 × 2 cells, subject to available browser memory. Highly fragmented models can become slow earlier. Browser storage quotas can be lower. Use Save for a portable copy.
+
+## Agent commands
+
+Press **/** or open **Project → Agent commands**. Choose **Load example** to try the [gate](examples/gate.json), or paste a JSON array. **Check** simulates the entire batch. **Run** or **Ctrl+Enter** applies it. **Ctrl+Z** undoes the batch. **T** switches from Checker to Shaded to reveal the colors. **Copy scene info** gives an agent the current group names, transforms, locks, live bit counts and bounds.
+
+```json
+[
+  {"op":"group.create","name":"Roof","position":[32,0,0]},
+  {"op":"fill","shape":"cube","size":8,"at":[0,0,0],"count":[4,1,1]},
+  {"op":"place","shape":"corner_wedge","size":8,"at":[0,8,0],"rotation":[0,180,0]},
+  {"op":"fill","shape":"wedge","size":8,"at":[8,8,0],"count":[3,1,1],"rotation":[0,90,0],"color":"#d47768"},
+  {"op":"group.anchor","at":[16,0,4]},
+  {"op":"group.rotate","rotation":[0,30,0]}
+]
+```
+
+Use XYZ arrays with Y up and 16 bits per block. Geometry uses local integer coordinates in the selected group. Each region starts at its minimum corner and excludes its far end. A command can specify `"group":"Roof"` or a zero-based index to override the active target. Names are case sensitive. Indices change after deletion.
+
+| Operation | Fields and behavior |
+| --- | --- |
+| `group.create` | Unique `name`, optional world `position` in bits. Selects the new empty group. |
+| `group.select` | Required `group` name or index. |
+| `group.delete` | Required `group`. Removes the group and its contents. Keep at least one group. |
+| `group.anchor` | Local `at` in bits. Changes the pivot while preserving the geometry's world position. |
+| `group.move` | Absolute world `position` of the anchor in bits. |
+| `group.rotate` | Absolute XYZ Euler `rotation` in degrees about the anchor. For example, [0,45,0] sets a 45° Y rotation. |
+| `place` | `at` and `shape` (cube, wedge or corner_wedge). Optional `size` of 1, 2, 4, 8 or 16 bits, default 16. Optional `color` in #RRGGBB, default #e1dbd6. |
+| `fill` | Same fields as place plus `count` in pieces along XYZ. For size 8, [4,1,2] covers 32 × 8 × 16 bits. |
+| `delete` | `at` and `extent` in bits. Clears that rectangular region. |
+| `paint` | `at`, `extent` in bits and `color`. Recolors occupied bits and preserves slope cuts. |
+
+Piece `rotation` uses 90° steps in X, Y, Z order, like the editor's X, R and Z keys. The default wedge slopes down toward +X. A Y turn of 90° changes downhill to +Z. The default corner wedge also slopes toward −Z. Cubes are symmetric. Commands place exact tiles at the supplied coordinates, independent of camera, support and hotbar stacking.
+
+Overlapping a live bit anywhere inside a placement box fails the batch. Explicit `"replace":true` overwrites that entire box, including the empty part of a wedge. Separate groups can overlap. On mesh-edited groups, bit operations affect the live voxel layer only. The edited surface and its restore point remain intact. Locked groups reject mutations. A batch allows 1–512 commands, 2,097,152 bit visits and 8,192 wedge tiles. Bit coordinates range from −64000 to 63999.
+
+### Local MCP server
+
+After installing dependencies with `npm ci` in the project folder, configure a stdio MCP client to launch `node` with the absolute paths to `mcp.js` and one editable `.voxel` file. For Codex on this Windows checkout, run the following once.
+
+```powershell
+codex mcp add voxel -- node "D:\Fonz\Projects\Voxel\mcp.js" "D:\Fonz\Projects\Voxel\agent-workspace\Scene.voxel"
+```
+
+A missing file starts with an empty Group 1 and is created on the first successful write. The default path is `agent-workspace/Scene.voxel` beside the server. To edit an existing project, save it from the browser and specify that file when configuring the server. **Open project** loads the result into Voxel Studio. The server and CLI work on disk, separately from the browser's autosave. For immediate edits to the current tab use the command panel.
+
+1. Call `voxel_help` for conventions and a complete example.
+2. Call `voxel_inspect` to get the file revision, active group, transforms, locks and local bit bounds. Optional `group` and `points` sample up to 256 local coordinates. Empty bits return null color. Only clipped bits have wedge metadata.
+3. Call `voxel_run` with `{"commands":[...],"dryRun":true,"expectedRevision":"..."}`. Supply the revision from inspection. Review the proposed counts and transforms.
+4. Repeat with the same revision and `dryRun` set to false to save. A revision mismatch rejects the edit. Each successful overwrite keeps the previous version in `.voxel-backups` beside the project. Only the most recent backup is retained per file.
+
+The tool accepts structured data only. The client cannot change the configured path through tool arguments. Use one writer at a time.
+
+### Command line
+
+From the repository root, use the same JSON array with Node. Omitting the commands file prints scene information.
+
+```powershell
+node cli.js agent-workspace/Scene.voxel examples/gate.json --dry-run
+node cli.js agent-workspace/Scene.voxel examples/gate.json
+node cli.js agent-workspace/Scene.voxel
+```
 
 ## Source
 

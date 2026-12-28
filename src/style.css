@@ -336,6 +336,7 @@ button.panel:hover:not(:disabled) {
   color: #e5e7f1;
 }
 .compass {
+  isolation: isolate;
   position: absolute;
   right: 19px;
   top: 11px;
@@ -1130,4 +1131,74 @@ input[type='color'] {
     transform: scale(0.82);
     transform-origin: top right;
   }
+}
+
+.dialog.commandPanel {
+  width: min(95vw, 780px);
+  padding: 18px 22px;
+}
+.cmdRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cmdRow > svg,
+.commandPanel b {
+  color: var(--rose);
+}
+.cmdEnd {
+  margin-left: auto;
+}
+.commandPanel textarea {
+  display: block;
+  width: 100%;
+  height: clamp(166px, 35vh, 380px);
+  resize: vertical;
+  background: #13141a;
+  color: #f4eef3;
+  border: 1px solid #ffffff30;
+  border-radius: 9px;
+  padding: 14px;
+  font:
+    13px/1.65 Consolas,
+    monospace;
+  user-select: text;
+  tab-size: 2;
+}
+.commandPanel textarea:focus {
+  outline: 1px solid var(--rose);
+}
+.commandPanel textarea::placeholder {
+  color: #a2a4b3;
+}
+.commandPanel details {
+  margin: 14px 0;
+  color: #d7d8e1;
+}
+.commandPanel summary {
+  cursor: pointer;
+}
+.commandPanel output {
+  display: block;
+  user-select: text;
+  overflow-wrap: anywhere;
+  color: #b0dfd2;
+  border-top: 1px solid var(--edge);
+  padding: 12px 0;
+  line-height: 1.5;
+}
+.commandPanel .cmdError {
+  color: #ff9d9d;
+}
+.cmdRow button {
+  background: #ffffff0c;
+}
+.cmdRow .cmdRun:enabled {
+  background: var(--rose);
+  color: #251820;
+  padding: 9px 18px;
+}
+.cmdRow .cmdRun:hover:enabled {
+  background: #ffcad8;
 }

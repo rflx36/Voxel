@@ -1,4 +1,5 @@
 import { Vector3, Quaternion, Matrix4 } from 'three'
+import { pickedPaint } from './paint.js'
 import { liveBits } from './project.js'
 import { planSlope } from './slope-placement.js'
 import {
@@ -75,7 +76,7 @@ export function surfaceHit(
         manual: true,
         point: local.toArray(),
         base: [0, 0, 0],
-        color: support.surface.faces[hit.faceIndex]?.[3],
+        color: pickedPaint(hit) ?? support.surface.faces[hit.faceIndex]?.[3],
       }
     // A manually tilted triangle has no ramp metadata. Attach on the
     // closest local grid axis and snap toward the surface to avoid a gap.

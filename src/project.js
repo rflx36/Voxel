@@ -23,15 +23,25 @@ export function group(name, bits = new Map(), pivot = [0, 0, 0]) {
     visible: true,
   }
 }
-export function brush(bits, base, size, color, mode, ramp = null) {
+export function brush(
+  bits,
+  base,
+  size,
+  color,
+  mode,
+  ramp = null,
+  region = null,
+) {
   if (ramp) {
     base = ramp.slice(0, 3)
     size = ramp[3]
   }
-  const extent = ramp ? dimensions(ramp) : [size, size, size]
+  const extent =
+    region?.extent ?? (ramp ? dimensions(ramp) : [size, size, size])
   if (base.some((v, i) => v < -64000 || v + extent[i] > 64000)) return bits
   const changed = new Map()
-  const cuts = ramp || bits.cuts ? new Map(bits.cuts) : null
+  const tiles = region?.direction != null ? new Map() : null
+  const cuts = ramp || tiles || bits.cuts ? new Map(bits.cuts) : null
   for (let i = 0; i < extent[0]; i++)
     for (let j = 0; j < extent[1]; j++)
       for (let k = 0; k < extent[2]; k++) {
@@ -42,18 +52,42 @@ export function brush(bits, base, size, color, mode, ramp = null) {
           slot = subIndex(x, y, z)
         const cell = bits.get(id)
         const old = Array.isArray(cell) ? cell[slot] : (cell ?? EMPTY)
-        const shape = ramp ? coverage(ramp, x, y, z) : 0
-        if (!ramp) {
+        if (region && mode === 'Place' && !region.replace && old !== EMPTY)
+          throw Error(
+            'Occupied bit at [' +
+              [x, y, z].join(', ') +
+              ']. Move the piece or specify replace:true.',
+          )
+        // One immutable ramp per tile, sharing a single map copy for the whole fill.
+        let piece = ramp
+        if (tiles) {
+          const a = i - (i % size),
+            b = j - (j % size),
+            c = k - (k % size)
+          const tile = (a * extent[1] + b) * extent[2] + c
+          if (!tiles.has(tile))
+            tiles.set(tile, [
+              base[0] + a,
+              base[1] + b,
+              base[2] + c,
+              size,
+              size,
+              region.direction,
+            ])
+          piece = tiles.get(tile)
+        }
+        const shape = piece ? coverage(piece, x, y, z) : 0
+        if (!piece) {
           if (
             mode === 'Place'
-              ? old !== EMPTY && !cuts?.has(id * 8 + slot)
+              ? !region?.replace && old !== EMPTY && !cuts?.has(id * 8 + slot)
               : old === EMPTY
           )
             continue
           if (mode === 'Paint' && old === color) continue
         }
         if (cuts && mode !== 'Paint') {
-          if (shape === 1) cuts.set(id * 8 + slot, ramp)
+          if (shape === 1) cuts.set(id * 8 + slot, piece)
           else cuts.delete(id * 8 + slot)
         }
         let parts = changed.get(id)
@@ -61,7 +95,7 @@ export function brush(bits, base, size, color, mode, ramp = null) {
           parts = Array.isArray(cell) ? cell.slice() : Array(8).fill(old)
           changed.set(id, parts)
         }
-        parts[slot] = mode === 'Carve' || (ramp && !shape) ? EMPTY : color
+        parts[slot] = mode === 'Carve' || (piece && !shape) ? EMPTY : color
       }
   if (!changed.size) return bits
   const result = new Map(bits)
@@ -104,10 +138,11 @@ function encode(bits) {
   runs.set(bits, data)
   return data
 }
-export const save = (scene) =>
+export const save = (scene, active = scene.active) =>
   JSON.stringify({
     version: 2,
     name: scene.name,
+    active,
     groups: scene.groups.map((g) => ({
       ...g,
       build: g.build

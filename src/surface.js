@@ -8,6 +8,7 @@ import {
   MathUtils,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { validTiles, paintMap, AtlasOverflow } from './paint.js'
 import { geometry } from './mesh.js'
 import { checkerUV } from './checker.js'
 
@@ -21,7 +22,9 @@ export function readSurface(g) {
   const { position, color, uv } = g.attributes
   const points = [],
     faces = [],
-    ids = new Map()
+    ids = new Map(),
+    tiles = [],
+    tileIds = new Map()
   for (let i = 0; i < position.count; i += 3) {
     const face = [],
       tex = []
@@ -35,19 +38,26 @@ export function readSurface(g) {
       face.push(ids.get(key))
       tex.push(uv.getX(j), uv.getY(j))
     }
+    const paint = g.paint?.[i / 3]
+    if (paint) {
+      const [tile, ...coords] = paint
+      if (!tileIds.has(tile)) tileIds.set(tile, tiles.push(tile) - 1)
+      tex.push(tileIds.get(tile), ...coords)
+    }
     faces.push([
       ...face,
       new Color().fromBufferAttribute(color, i).getHex(),
       ...tex,
     ])
   }
-  return { points, faces }
+  return tiles.length ? { points, faces, tiles } : { points, faces }
 }
 export function validSurface(s) {
   return (
     s &&
     Array.isArray(s.points) &&
     Array.isArray(s.faces) &&
+    (s.tiles === undefined || validTiles(s.tiles)) &&
     s.points.length <= 3000000 &&
     s.faces.length <= 2000000 &&
     s.points.every(
@@ -59,7 +69,17 @@ export function validSurface(s) {
     s.faces.every(
       (f) =>
         Array.isArray(f) &&
-        f.length === 10 &&
+        (f.length === 10 ||
+          (f.length === 17 &&
+            Number.isInteger(f[10]) &&
+            !!s.tiles?.[f[10]] &&
+            f
+              .slice(11)
+              .every(
+                (n, i) =>
+                  n >= -1e-5 &&
+                  n <= (i % 2 ? s.tiles[f[10]].h : s.tiles[f[10]].w) + 1e-5,
+              ))) &&
         f.every((v, i) =>
           i < 3
             ? Number.isInteger(v) && v >= 0 && v < s.points.length
@@ -71,24 +91,45 @@ export function validSurface(s) {
   )
 }
 // Keep triangle order stable for picking, GLB export and component edits.
-export function groupGeometry(g, merged = false) {
+export function groupGeometry(g, merged = true) {
+  const mesh = buildGroup(g, merged)
+  if (merged) {
+    try {
+      paintMap(mesh)
+    } catch (e) {
+      mesh.dispose()
+      if (!(e instanceof AtlasOverflow)) throw e
+      return groupGeometry(g, false)
+    }
+  }
+  mesh.userData.optimized = merged
+  return mesh
+}
+function buildGroup(g, merged) {
   if (!g.surface) return geometry(g.bits, merged)
   const surface = surfaceGeometry(g.surface)
   if (!g.build?.size) return surface
-  const blocks = geometry(g.build)
+  const blocks = geometry(g.build, merged)
   const combined = mergeGeometries([surface, blocks])
+  if (surface.paint || blocks.paint) {
+    combined.paint = surface.paint?.slice() ?? []
+    blocks.paint?.forEach(
+      (f, i) => (combined.paint[g.surface.faces.length + i] = f),
+    )
+  }
   combined.computeBoundingBox()
   surface.dispose()
   blocks.dispose()
   return combined
 }
 
-export function surfaceGeometry({ points, faces }) {
+export function surfaceGeometry({ points, faces, tiles }) {
   const g = new BufferGeometry(),
     pos = [],
     uv = [],
     rgb = []
-  for (const f of faces) {
+  for (const [i, f] of faces.entries()) {
+    if (f.length === 17) (g.paint ??= [])[i] = [tiles[f[10]], ...f.slice(11)]
     const color = new Color(f[3])
     for (let j = 0; j < 3; j++) {
       pos.push(...points[f[j]])
@@ -173,7 +214,16 @@ export function deleteFaces(surface, selection) {
     }
     faces.push(face)
   })
-  return { points, faces }
+  if (!surface.tiles) return { points, faces }
+  const tiles = [],
+    remap = new Map()
+  for (const f of faces)
+    if (f.length === 17) {
+      if (!remap.has(f[10]))
+        remap.set(f[10], tiles.push(surface.tiles[f[10]]) - 1)
+      f[10] = remap.get(f[10])
+    }
+  return tiles.length ? { points, faces, tiles } : { points, faces }
 }
 
 export const rotation = (angles) =>
@@ -267,5 +317,5 @@ export function transformSurface(
       continue
     if (!faceNormal({ points, faces }, i).lengthSq()) return source
   }
-  return { points, faces }
+  return { ...source, points, faces }
 }

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { paintedMaterial } from './paint.js'
 import { BLOCK } from './mesh.js'
 import {
   readSurface,
@@ -318,6 +319,7 @@ export class ComponentEdit {
     m.geometry =
       result === this.source ? this.geometry : surfaceGeometry(result)
     m.children[0].geometry = m.geometry
+    m.material = paintedMaterial(m.geometry, m.baseMaterial)
     this.drawMarkers(result)
   }
   finish() {
@@ -328,6 +330,7 @@ export class ComponentEdit {
     if (m.geometry !== this.geometry) m.geometry.dispose()
     m.geometry = this.geometry
     m.children[0].geometry = this.geometry
+    m.material = paintedMaterial(m.geometry, m.baseMaterial)
     if (this.op === 'Pivot')
       this.setPivot(
         drag.point.map((v, i) => v + drag.delta[i]),

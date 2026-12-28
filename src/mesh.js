@@ -6,6 +6,7 @@ import {
   Vector2,
 } from 'three'
 
+import { projectPaint, AtlasOverflow } from './paint.js'
 import { rampPlanes } from './ramp.js'
 import {
   sidePatch,
@@ -172,6 +173,15 @@ function triangulate(cells, emit) {
 }
 
 export function geometry(bits, mergeColors = false) {
+  try {
+    return buildGeometry(bits, mergeColors)
+  } catch (e) {
+    if (!(e instanceof AtlasOverflow) || !mergeColors) throw e
+    return buildGeometry(bits, false)
+  }
+}
+function buildGeometry(bits, mergeColors) {
+  const paint = { area: 0, faces: [] }
   const pos = [],
     norm = [],
     rgb = [],
@@ -193,9 +203,10 @@ export function geometry(bits, mergeColors = false) {
     const id = at * 16777216 + (mergeColors ? 0 : color)
     let plane = planes[side].get(id)
     if (!plane) {
-      plane = { at, color: new Color(color), cells: new Set() }
+      plane = { at, tint: color, color: new Color(color), cells: new Set() }
       planes[side].set(id, plane)
     }
+    if (color !== plane.tint) plane.mixed = true
     if (patch) {
       ;(plane.patches ??= []).push(patch)
       return
@@ -254,10 +265,13 @@ export function geometry(bits, mergeColors = false) {
                   inclines.set(id, {
                     normal,
                     plane,
+                    tint: color,
                     shade: new Color(color),
                     patches: [],
                   })
-                inclines.get(id).patches.push(patch)
+                const incline = inclines.get(id)
+                if (color !== incline.tint) incline.mixed = true
+                incline.patches.push(patch)
               }
             if (!across && other != null && other !== EMPTY) continue
             for (const poly of sidePatch(
@@ -292,7 +306,8 @@ export function geometry(bits, mergeColors = false) {
       n = [0, 0, 0],
       p = [0, 0, 0]
     n[a] = side < 3 ? 1 : -1
-    for (const { at, cells, color, patches } of map.values()) {
+    for (const { at, cells, color, patches, mixed } of map.values()) {
+      const start = pos.length
       p[a] = at
       function vertex(v) {
         p[b] = v.x
@@ -314,9 +329,28 @@ export function geometry(bits, mergeColors = false) {
         }
         triangulatePatches(patches, emit)
       } else triangulate(cells, emit)
+      if (mixed) {
+        p[a] = at * unit - (n[a] > 0 ? 1 : 0)
+        projectPaint(
+          paint,
+          pos,
+          rgb,
+          start,
+          b,
+          c,
+          1 / unit,
+          1 / unit,
+          (x, y) => {
+            p[b] = Math.floor(x)
+            p[c] = Math.floor(y)
+            return bitAt(bits, ...p)
+          },
+        )
+      }
     }
   })
-  for (const { normal, plane, shade, patches } of inclines.values()) {
+  for (const { normal, plane, shade, patches, mixed } of inclines.values()) {
+    const start = pos.length
     const { projection, drive, u, v, intercept, shear } = plane
     const p = [0, 0, 0]
     triangulatePatches(patches, (a, b, c) => {
@@ -330,8 +364,33 @@ export function geometry(bits, mergeColors = false) {
         uv.push(point.x / 2, point.y / 2)
       }
     })
+    if (mixed) {
+      // Subdivide only the slope's run so intersections with intermediate
+      // bit layers land on exact texel boundaries, even on long wedges.
+      const gcd = (a, b) => (b ? gcd(b, a % b) : a)
+      const rise = Math.round(Math.abs(normal[drive]) * plane.length)
+      const run = Math.round(Math.abs(normal[projection]) * plane.length)
+      const density = rise / gcd(rise, run)
+      projectPaint(
+        paint,
+        pos,
+        rgb,
+        start,
+        u,
+        v,
+        u === drive ? density : 1,
+        v === drive ? density : 1,
+        (x, y) => {
+          p[u] = Math.floor(x)
+          p[v] = Math.floor(y)
+          p[projection] = Math.floor(intercept + shear * (drive === u ? x : y))
+          return bitAt(bits, ...p)
+        },
+      )
+    }
   }
   const g = new BufferGeometry()
+  if (paint.faces.length) g.paint = paint.faces
   for (const [name, array] of Object.entries({
     position: pos,
     normal: norm,

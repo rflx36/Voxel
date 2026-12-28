@@ -2,3 +2,5 @@ node_modules/
 dist/
 .vercel/
 *.zip
+/agent-workspace/
+.voxel-backups/

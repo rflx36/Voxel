@@ -35,6 +35,14 @@ const download = (name, blob) => {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
+function initialGroup(doc) {
+  return Number.isInteger(doc.active) && doc.groups[doc.active]?.visible
+    ? doc.active
+    : Math.max(
+        0,
+        doc.groups.findIndex((g) => g.visible),
+      )
+}
 export class Studio {
   focused = false
   active = 0
@@ -87,10 +95,7 @@ export class Studio {
       this.saved = false
     }
     this.doc ??= portrait ? load(portrait) : shrine()
-    this.active = Math.max(
-      0,
-      this.groups.findIndex((g) => g.visible),
-    )
+    this.active = initialGroup(this.doc)
   }
   mouseSettings(sensitivity, invertY) {
     this.sensitivity = sensitivity
@@ -134,7 +139,7 @@ export class Studio {
     clearTimeout(this.saveTimer)
     this.saveTimer = null
     try {
-      localStorage.setItem(this.cacheKey, save(this.doc))
+      localStorage.setItem(this.cacheKey, save(this.doc, this.active))
       this.saved = true
     } catch {
       this.saved = false
@@ -235,13 +240,7 @@ export class Studio {
     this.tool = 0
     this.slope = false
     this.size = BLOCK
-    this.change(
-      doc,
-      Math.max(
-        0,
-        doc.groups.findIndex((g) => g.visible),
-      ),
-    )
+    this.change(doc, initialGroup(doc))
     this.view.home()
   }
   newScene(sample = false) {
@@ -407,7 +406,7 @@ export class Studio {
     if (type === 'voxel')
       return download(
         name + '.voxel',
-        new Blob([save(this.doc)], { type: 'application/json' }),
+        new Blob([save(this.doc, this.active)], { type: 'application/json' }),
       )
     if (type === 'png')
       return this.view.picture((blob) => download(name + '.png', blob))
@@ -415,7 +414,7 @@ export class Studio {
       const glb = await exportModel(
         this.groups,
         (i) => this.view.objects[i].children[0].geometry,
-        this.mode === CHECKER,
+        type === 'checker',
       )
       if (!glb) return this.toast('Show at least one group to export')
       download(name + '.glb', new Blob([glb], { type: 'model/gltf-binary' }))

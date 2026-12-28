@@ -11,6 +11,7 @@ import {
   FilePlus2,
   FolderOpen,
   Save,
+  Terminal,
   Image,
   Focus,
   Eye,
@@ -38,6 +39,7 @@ import { View } from './view.js'
 import { bitCount, BLOCK } from './mesh.js'
 import { Cube, Sprite } from './icons.jsx'
 import { GroupLock, ComponentModes, EditPanel } from './mesh-ui.jsx'
+import { CommandPanel } from './command-panel.jsx'
 import './style.css'
 import { load } from './project.js'
 import bonechoir from '../Bonechoir.voxel'
@@ -121,6 +123,10 @@ function Header() {
           <button onClick={() => s.export('voxel')}>
             <Save />
             Save project <kbd>Ctrl S</kbd>
+          </button>
+          <button onClick={() => s.menuOpen('commands')}>
+            <Terminal />
+            Agent commands <kbd>/</kbd>
           </button>
           <hr />
           {s.portrait && (
@@ -231,7 +237,14 @@ function Header() {
         <Menu id="export" className="right">
           <button onClick={() => s.export('glb')}>
             <Box />
-            3D model <small>.glb</small>
+            Optimized model <small>.glb</small>
+          </button>
+          <button
+            onClick={() => s.export('checker')}
+            title="Same optimized mesh with the one-bit checker texture"
+          >
+            <Grid3X3 />
+            Checker model <small>.glb</small>
           </button>
           <button onClick={() => s.export('png')}>
             <Image />
@@ -703,6 +716,7 @@ function Help() {
     ['Duplicate group', 'Ctrl D'],
     ['Undo / redo', 'Ctrl Z / Y'],
     ['Save project', 'Ctrl S'],
+    ['Agent commands', '/'],
   ]
   return (
     <div
@@ -850,6 +864,7 @@ function App() {
         {s.message && <div className="toast panel">{s.message}</div>}
       </main>
       <Help />
+      {s.menu === 'commands' && <CommandPanel s={s} />}
     </>
   )
 }

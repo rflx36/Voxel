@@ -19,13 +19,8 @@ import {
 import { shrine } from '../src/shrine.js'
 import { exportModel } from '../src/export.js'
 
-// The Three.js binary writer uses the browser FileReader to concatenate blobs.
-globalThis.FileReader = class {
-  async readAsArrayBuffer(blob) {
-    this.result = await blob.arrayBuffer()
-    this.onloadend()
-  }
-}
+import './glb-browser.js'
+import { inflateSync } from 'node:zlib'
 function parse(buffer) {
   const bytes = Buffer.from(buffer)
   assert.equal(bytes.toString('ascii', 0, 4), 'glTF')
@@ -65,15 +60,27 @@ test('GLB preserves cut openings and exports painted colors from a merged clay p
   delete g.surface
   g.bits = brush(g.bits, [0, 0, 0], 1, 0x00ff00, 'Paint')
   const merged = geometry(g.bits, true)
-  const painted = parse(await exportModel([g], () => merged))
-  const color = painted.meshes[0].primitives[0].attributes.COLOR_0
-  assert.equal(
-    painted.accessors[color].count,
-    geometry(g.bits).attributes.color.count,
-  )
-  assert.ok(painted.accessors[color].count > merged.attributes.color.count)
+  for (const input of [merged, geometry(g.bits)]) {
+    const bytes = Buffer.from(await exportModel([g], () => input))
+    const painted = parse(bytes)
+    const prim = painted.meshes[0].primitives[0]
+    const { COLOR_0, POSITION, TEXCOORD_0, TEXCOORD_1 } = prim.attributes
+    assert.equal(painted.accessors[POSITION].count, 36)
+    assert.equal(painted.accessors[TEXCOORD_0].count, 36)
+    assert.equal(COLOR_0, undefined)
+    assert.equal(TEXCOORD_1, undefined)
+    const tex =
+      painted.materials[prim.material].pbrMetallicRoughness.baseColorTexture
+    const img = painted.images[painted.textures[tex.index].source]
+    assert.equal(img.mimeType, 'image/png')
+    const view = painted.bufferViews[img.bufferView]
+    const png = bytes.subarray(28 + bytes.readUInt32LE(12) + view.byteOffset)
+    const pixels = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)))
+    assert.ok(pixels.includes(Buffer.from('00ff00ff', 'hex')))
+    assert.ok(pixels.includes(Buffer.from('e1dbd6ff', 'hex')))
+  }
 })
-test('all eight saved groups export with the same triangle count', async () => {
+test('all eight saved groups export at the optimized triangle count', async () => {
   const scene = shrine()
   const data = save(scene)
   const { groups } = load(data)
@@ -87,8 +94,11 @@ test('all eight saved groups export with the same triangle count', async () => {
     (n, m) => n + glb.accessors[m.primitives[0].attributes.POSITION].count / 3,
     0,
   )
-  assert.equal(triangles, count(geos))
-  assert.equal(triangles, count(scene.groups.map((g) => geometry(g.bits))))
+  assert.ok(triangles < count(geos))
+  assert.equal(
+    triangles,
+    count(scene.groups.map((g) => geometry(g.bits, true))),
+  )
 })
 test('stacked slope GLB contains exactly eight triangles and no wire overlay', async () => {
   const r = [0, 0, 0, 16, 32, 0]

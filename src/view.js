@@ -1,4 +1,5 @@
 import { ComponentEdit } from './component-edit.js'
+import { paintedMaterial } from './paint.js'
 import { groupGeometry } from './surface.js'
 import * as T from 'three'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
@@ -274,27 +275,20 @@ export class View {
         o.add(m)
       }
       const m = o.children[0]
-      const merged =
-        !g.surface && !edit.enabled && (s.mode === CHECKER || s.mode >= 3)
-      if (
-        o.bits !== g.bits ||
-        o.build !== g.build ||
-        o.surface !== g.surface ||
-        o.merged !== merged
-      ) {
+      if (o.bits !== g.bits || o.build !== g.build || o.surface !== g.surface) {
         m.geometry.dispose()
-        m.geometry = groupGeometry(g, merged)
+        m.geometry = groupGeometry(g)
         o.build = g.build
         o.surface = g.surface
-        o.merged = merged
         o.bits = g.bits
       }
       const dim = s.focused && i !== s.active
-      m.material = dim
+      m.baseMaterial = dim
         ? s.mode === CHECKER
           ? checkerGhost
           : ghost
         : modes[s.mode]
+      m.material = paintedMaterial(m.geometry, m.baseMaterial)
       const wire = m.children[0]
       wire.geometry = m.geometry
       wire.visible = s.mode === CLAY_WIRE && !dim
@@ -893,6 +887,10 @@ export class View {
     })
     window.addEventListener('keydown', (e) => {
       if (this.transforming) return
+      if (s.menu === 'commands') {
+        if (e.key === 'Escape') s.menuOpen('commands')
+        return
+      }
       if (e.target instanceof HTMLInputElement) {
         if (e.key === 'Escape' || (e.key === 'Enter' && !e.target.form)) {
           e.target.blur()
@@ -921,6 +919,12 @@ export class View {
         return
       }
       if (s.menu === 'help') return
+      if (e.key === '/' && !s.menu) {
+        e.preventDefault()
+        keys.clear()
+        s.menuOpen('commands')
+        return
+      }
       if (
         [
           'Space',

@@ -1,5 +1,5 @@
 import { ShapeUtils, Vector2 } from 'three'
-import { rampPlanes } from './ramp.js'
+import { rampPlanes, boundaryPlanes } from './ramp.js'
 
 const eps = 1e-8
 export function square(u, v) {
@@ -26,6 +26,34 @@ export function clip(poly, dist) {
   }
   return out
 }
+// Split a face into disjoint portions inside and outside a convex stamp.
+// Only the portion still inside all earlier planes needs the next clip.
+function partition(polys, shape, dist, outside) {
+  if (!shape) return polys
+  const inside = []
+  for (let poly of polys) {
+    for (const plane of rampPlanes(shape)) {
+      const d = (q) => dist(plane, q)
+      if (poly.every((q) => d(q) >= -eps)) continue
+      if (!poly.some((q) => d(q) > eps)) {
+        outside?.push(poly)
+        poly = []
+        break
+      }
+      if (outside) outside.push(clip(poly, (q) => -d(q)))
+      poly = clip(poly, d)
+    }
+    if (poly.length >= 3) inside.push(poly)
+  }
+  return inside
+}
+
+function exclude(polys, hole, dist) {
+  const out = []
+  partition(polys, hole, dist, out)
+  return out
+}
+
 export function sidePatch(a, at, u, v, own, other) {
   const p = []
   p[a] = at
@@ -34,15 +62,21 @@ export function sidePatch(a, at, u, v, own, other) {
     p[(a + 2) % 3] = q.y
     return r.distance(...p)
   }
-  let poly = square(u, v)
-  if (own)
-    for (const plane of rampPlanes(own))
-      poly = clip(poly, (q) => dist(plane, q))
-  if (!other) return [poly]
+  let polys = partition([square(u, v)], own?.holes ? own.solid : own, dist)
+  for (const hole of own?.holes ?? []) polys = exclude(polys, hole, dist)
+  if (!other) return polys
+  // The neighbor hides the face except where its own holes open onto it.
   const exposed = []
-  for (const plane of rampPlanes(other)) {
-    exposed.push(clip(poly, (q) => -dist(plane, q)))
-    poly = clip(poly, (q) => dist(plane, q))
+  let covered = partition(
+    polys,
+    other.holes ? other.solid : other,
+    dist,
+    exposed,
+  )
+  for (const hole of other.holes ?? []) {
+    const rest = []
+    exposed.push(...partition(covered, hole, dist, rest))
+    covered = rest
   }
   return exposed
 }
@@ -63,9 +97,94 @@ export function inclinePatch(r, point, plane) {
   return patch
 }
 
+// An incline can be split into several patches by later strokes. Clip the
+// cutter wall to the original material, and the original faces to the holes.
+export function inclinePatches(r, point, plane) {
+  const shape = plane.source ? r.holes[plane.index] : r.holes ? r.solid : r
+  const patch = inclinePatch(shape, point, plane.source ?? plane)
+  if (patch.length < 3 || ShapeUtils.area(patch) <= eps) return []
+  if (!r.holes) return [patch]
+  const { projection, drive, u, v, intercept, shear } = plane
+  const p = []
+  const dist = (pl, q) => {
+    p[u] = q.x
+    p[v] = q.y
+    p[projection] = intercept + shear * p[drive]
+    return pl.distance(...p)
+  }
+  const coplanar = (pl) =>
+    pl.projection === projection &&
+    pl.drive === drive &&
+    Math.abs(pl.intercept - intercept) < eps &&
+    Math.abs(pl.shear - shear) < eps
+  let polys = [patch]
+  if (plane.source && r.solid) {
+    if (rampPlanes(r.solid).some(coplanar)) return []
+    polys = partition(polys, r.solid, dist)
+  }
+  for (const [i, hole] of r.holes.entries()) {
+    if (i === plane.index) continue
+    const shared = rampPlanes(hole).find(coplanar)
+    if (shared) {
+      const sameSide = shared.normal[projection] * plane.normal[projection] > 0
+      // Keep the first of two overlapping walls, or an exterior face
+      // merely touched from outside. Opposing interior walls disappear.
+      if (plane.source ? !sameSide && i > plane.index : !sameSide) continue
+    }
+    polys = exclude(polys, hole, dist)
+  }
+  return polys
+}
+
+// The divergence theorem in unit-cell coordinates. For a projected polygon
+// its signed volume contribution is area times plane offset divided by three.
+function volume(cut, p) {
+  let sum = 0
+  for (let a = 0; a < 3; a++) {
+    const polys = sidePatch(
+      a,
+      p[a] + 1,
+      p[(a + 1) % 3],
+      p[(a + 2) % 3],
+      cut,
+      null,
+    )
+    for (const poly of polys) sum += ShapeUtils.area(poly)
+  }
+  for (const plane of boundaryPlanes(cut)) {
+    const { projection, drive, intercept, shear, normal } = plane
+    const height =
+      (intercept + shear * p[drive] - p[projection]) *
+      Math.sign(normal[projection])
+    for (const poly of inclinePatches(cut, p, plane))
+      sum += ShapeUtils.area(poly) * height
+  }
+  return sum / 3
+}
+
+// Called only on the partial bits of a cutter. A second pass over the same
+// cut must not create phantom solids or unnecessary undo steps.
+export function subtractCut(old, stamp, p, cache) {
+  if (old === stamp || old?.holes?.some((h) => h.join() === stamp.join()))
+    return old
+  if (old && !old.holes && old.join() === stamp.join()) return null
+  let next = cache.get(old)
+  if (!next) {
+    next = {
+      solid: old?.holes ? old.solid : (old ?? null),
+      holes: [...(old?.holes ?? []), stamp],
+    }
+    cache.set(old, next)
+  }
+  if (!old) return next
+  const left = volume(next, p)
+  if (left <= eps) return null
+  return left >= volume(old, p) - eps ? old : next
+}
+
 // Cancel interior edges before triangulating the union. A plane can span
 // several different brushes, and may acquire holes after a carve.
-export function triangulatePatches(patches, emit) {
+export function triangulatePatches(patches, emit, carved = false) {
   const nodes = new Map(),
     edges = new Map()
   const intern = (p) => {
@@ -73,21 +192,83 @@ export function triangulatePatches(patches, emit) {
     if (!nodes.has(k)) nodes.set(k, p)
     return nodes.get(k)
   }
+  function link(a, b) {
+    if (a !== b) {
+      if (edges.get(b)?.delete(a)) {
+        if (!edges.get(b).size) edges.delete(b)
+      } else {
+        if (!edges.has(a)) edges.set(a, new Set())
+        edges.get(a).add(b)
+      }
+    }
+  }
   let area = 0
   for (const poly of patches) {
     area += ShapeUtils.area(poly)
     let a = intern(poly.at(-1))
     for (const point of poly) {
       const b = intern(point)
-      if (a !== b) {
-        if (edges.get(b)?.delete(a)) {
-          if (!edges.get(b).size) edges.delete(b)
-        } else {
-          if (!edges.has(a)) edges.set(a, new Set())
-          edges.get(a).add(b)
-        }
-      }
+      link(a, b)
       a = b
+    }
+  }
+  // A subtraction can divide one side of a shared edge into smaller
+  // segments. Split its opposite at the same points before tracing loops.
+  // Each patch fits in one projected bit, so only inspect nearby endpoints.
+  if (carved && edges.size > 1) {
+    const nearby = new Map()
+    const bucket = (x, y) => x + y * 131072
+    for (const p of edges.keys()) {
+      const key = bucket(Math.floor(p.x), Math.floor(p.y))
+      if (!nearby.has(key)) nearby.set(key, [])
+      nearby.get(key).push(p)
+    }
+    const pending = []
+    for (const [a, ends] of edges)
+      for (const b of ends) {
+        const dx = b.x - a.x,
+          dy = b.y - a.y
+        const length = Math.hypot(dx, dy)
+        const split = []
+        for (
+          let x = Math.floor(Math.min(a.x, b.x));
+          x <= Math.floor(Math.max(a.x, b.x));
+          x++
+        )
+          for (
+            let y = Math.floor(Math.min(a.y, b.y));
+            y <= Math.floor(Math.max(a.y, b.y));
+            y++
+          ) {
+            for (const p of nearby.get(bucket(x, y)) ?? []) {
+              if (p === a || p === b) continue
+              const u = p.x - a.x,
+                v = p.y - a.y,
+                t = u * dx + v * dy
+              if (
+                t > 0 &&
+                t < length * length &&
+                Math.abs(dx * v - dy * u) < eps * length
+              )
+                split.push(p)
+            }
+          }
+        if (split.length) pending.push([a, b, split])
+      }
+    for (const [a, b] of pending) {
+      const ends = edges.get(a)
+      ends.delete(b)
+      if (!ends.size) edges.delete(a)
+    }
+    for (const [a, b, split] of pending) {
+      let prev = a
+      for (const p of split.sort(
+        (p, q) => a.distanceToSquared(p) - a.distanceToSquared(q),
+      )) {
+        link(prev, p)
+        prev = p
+      }
+      link(prev, b)
     }
   }
   const outer = [],

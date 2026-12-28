@@ -1,5 +1,11 @@
 import { bitAt, cutAt } from './mesh.js'
-import { coverage, dimensions, orientations, rampPlanes } from './ramp.js'
+import {
+  coverage,
+  dimensions,
+  orientations,
+  rampPlanes,
+  containsPoint,
+} from './ramp.js'
 
 // Only an intact wedge can grow. Leave carved holes and nearby blocks alone.
 function matches(bits, base, extent, expected) {
@@ -15,7 +21,7 @@ function matches(bits, base, extent, expected) {
           if (kind !== expected) return false
         } else {
           if (kind !== coverage(expected, x, y, z)) return false
-          if (kind === 1 && cutAt(bits, x, y, z).join() !== expected.join())
+          if (kind === 1 && cutAt(bits, x, y, z).join?.() !== expected.join())
             return false
         }
       }
@@ -77,8 +83,7 @@ function adjacent(bits, previous, base, size, direction, axis, sign) {
       continue
     if (
       bitAt(bits, ...q) != null &&
-      (!cutAt(bits, ...q) ||
-        rampPlanes(cutAt(bits, ...q)).every((p) => p.distance(...contact) >= 0))
+      (!cutAt(bits, ...q) || containsPoint(cutAt(bits, ...q), contact))
     )
       return candidate
   }

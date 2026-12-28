@@ -366,22 +366,25 @@ export function describe({ doc, active }, query = {}) {
               at,
               color:
                 tint == null ? null : '#' + tint.toString(16).padStart(6, '0'),
-              ...(isCylinder(cut)
-                ? {
-                    shape: 'cylinder',
-                    origin: cut.slice(0, 3),
-                    diameterBits: cut[3],
-                    lengthBits: cut[4],
-                    axis: 'xyz'[cut[5]],
-                    profile: profiles[cut[6]],
-                  }
-                : cut
+              ...(cut?.holes
+                ? { shape: 'carved', solid: cut.solid, subtract: cut.holes }
+                : isCylinder(cut)
                   ? {
-                      shape: cut[5] >= cornerOffset ? 'corner_wedge' : 'wedge',
+                      shape: 'cylinder',
                       origin: cut.slice(0, 3),
-                      orientation: cut[5],
+                      diameterBits: cut[3],
+                      lengthBits: cut[4],
+                      axis: 'xyz'[cut[5]],
+                      profile: profiles[cut[6]],
                     }
-                  : {}),
+                  : cut
+                    ? {
+                        shape:
+                          cut[5] >= cornerOffset ? 'corner_wedge' : 'wedge',
+                        origin: cut.slice(0, 3),
+                        orientation: cut[5],
+                      }
+                    : {}),
             }
           }),
         }

@@ -7,10 +7,10 @@ import {
 } from 'three'
 
 import { projectPaint, AtlasOverflow } from './paint.js'
-import { rampPlanes } from './ramp.js'
+import { boundaryPlanes } from './ramp.js'
 import {
   sidePatch,
-  inclinePatch,
+  inclinePatches,
   square,
   triangulatePatches,
 } from './ramp-mesh.js'
@@ -191,7 +191,12 @@ function buildGeometry(bits, mergeColors) {
   // fine detail, only subdivide visible faces and the mixed cells themselves.
   const cuts = bits.cuts
   const cutCells = new Set()
-  if (cuts) for (const id of cuts.keys()) cutCells.add(Math.floor(id / 8))
+  let carved = false
+  if (cuts)
+    for (const [id, cut] of cuts) {
+      cutCells.add(Math.floor(id / 8))
+      if (cut.holes) carved = true
+    }
   const inclines = new Map()
   let unit = cuts?.size ? 1 : 2
   for (const c of bits.values())
@@ -252,10 +257,10 @@ function buildGeometry(bits, mergeColors) {
           if (own || across) {
             const p = pt.map((v, j) => 2 * v + ((i >> j) & 1))
             if (own && side === 0)
-              for (const plane of rampPlanes(own)) {
+              for (const plane of boundaryPlanes(own)) {
                 const { normal, intercept } = plane
-                const patch = inclinePatch(own, p, plane)
-                if (patch.length < 3 || ShapeUtils.area(patch) <= 1e-8) continue
+                const patches = inclinePatches(own, p, plane)
+                if (!patches.length) continue
                 const id = [
                   ...normal,
                   intercept,
@@ -271,7 +276,7 @@ function buildGeometry(bits, mergeColors) {
                   })
                 const incline = inclines.get(id)
                 if (color !== incline.tint) incline.mixed = true
-                incline.patches.push(patch)
+                incline.patches.push(...patches)
               }
             // Adjacent cells clipped by the same solid have identical shared faces.
             if (own && own === across) continue
@@ -329,7 +334,7 @@ function buildGeometry(bits, mergeColors) {
           const x = planeX(k)
           patches.push(square(x, (k - x) / S))
         }
-        triangulatePatches(patches, emit)
+        triangulatePatches(patches, emit, carved)
       } else triangulate(cells, emit)
       if (mixed) {
         p[a] = at * unit - (n[a] > 0 ? 1 : 0)
@@ -355,17 +360,21 @@ function buildGeometry(bits, mergeColors) {
     const start = pos.length
     const { projection, drive, u, v, intercept, shear } = plane
     const p = [0, 0, 0]
-    triangulatePatches(patches, (a, b, c) => {
-      for (const point of normal[projection] > 0 ? [a, b, c] : [a, c, b]) {
-        p[u] = point.x
-        p[v] = point.y
-        p[projection] = intercept + shear * p[drive]
-        pos.push(...p)
-        norm.push(...normal)
-        rgb.push(shade.r, shade.g, shade.b)
-        uv.push(point.x / 2, point.y / 2)
-      }
-    })
+    triangulatePatches(
+      patches,
+      (a, b, c) => {
+        for (const point of normal[projection] > 0 ? [a, b, c] : [a, c, b]) {
+          p[u] = point.x
+          p[v] = point.y
+          p[projection] = intercept + shear * p[drive]
+          pos.push(...p)
+          norm.push(...normal)
+          rgb.push(shade.r, shade.g, shade.b)
+          uv.push(point.x / 2, point.y / 2)
+        }
+      },
+      carved,
+    )
     if (mixed) {
       // Subdivide only the slope's run so intersections with intermediate
       // bit layers land on exact texel boundaries, even on long wedges.

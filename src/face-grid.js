@@ -9,7 +9,7 @@ import {
   Vector3,
   Matrix4,
 } from 'three'
-import { rampPlanes } from './ramp.js'
+import { boundaryPlanes, containsPoint } from './ramp.js'
 import { BLOCK, bitAt, cutAt } from './mesh.js'
 
 // Keep one block of context around the targeted block, even on an endless floor.
@@ -40,7 +40,7 @@ function fillFace(mask, face, u, v, x, y, start) {
       if (!cut) continue
       const pos = p.map((v) => v + 0.5)
       pos[axis] = face.plane + face.shear * pos[face.drive]
-      const planes = rampPlanes(cut)
+      const planes = boundaryPlanes(cut)
       if (
         !planes.some(
           (other) =>
@@ -50,7 +50,7 @@ function fillFace(mask, face, u, v, x, y, start) {
             other.shear === face.shear &&
             Math.abs(other.intercept - face.plane) <= 1e-6,
         ) ||
-        planes.some((other) => other.distance(...pos) < -1e-6)
+        !containsPoint(cut, pos)
       )
         continue
     } else {

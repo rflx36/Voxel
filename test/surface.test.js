@@ -261,6 +261,12 @@ test('a saved edited group accepts new voxel brushes without restoring deleted f
     assert.equal(groupGeometry(saved).attributes.position.count, 66)
     assert.equal(saved.build.cuts.size, s.current.build.cuts.size)
     s.undo()
+    // With the corner still selected, right-click leaves a carved remainder.
+    assert.ok(s.edit(down(1), 1))
+    assert.ok(s.current.build.cuts.size)
+    assert.equal(s.current.surface, surface)
+    s.undo()
+    s.setTool(0)
     assert.ok(s.edit(down(1), 1))
     assert.equal(s.current.build, undefined)
     assert.equal(s.current.surface, surface)

@@ -69,6 +69,35 @@ export function rampPlanes(r) {
   planes.set(r, result)
   return result
 }
+// A partially carved bit keeps its original solid (null for a full bit)
+// and the convex stamps subtracted from it. Cavity normals point inward.
+export function boundaryPlanes(r) {
+  if (!r.holes) return rampPlanes(r)
+  if (!planes.has(r)) {
+    const list = r.solid ? [...rampPlanes(r.solid)] : []
+    r.holes.forEach((hole, index) => {
+      for (const source of rampPlanes(hole)) {
+        list.push({
+          ...source,
+          normal: source.normal.map((x) => -x),
+          source,
+          index,
+        })
+      }
+    })
+    planes.set(r, list)
+  }
+  return planes.get(r)
+}
+
+export function containsPoint(r, p) {
+  const solid = r.holes ? r.solid : r
+  return (
+    (!solid || rampPlanes(solid).every((pl) => pl.distance(...p) >= -1e-7)) &&
+    !r.holes?.some((h) => rampPlanes(h).every((pl) => pl.distance(...p) > 1e-7))
+  )
+}
+
 function makePlane(r, o) {
   const w = dimensions(r)[o.run],
     h = r[4]

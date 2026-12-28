@@ -9,6 +9,7 @@ import {
   orientations,
   cornerRun,
   rampPlanes,
+  boundaryPlanes,
 } from './ramp.js'
 import { bitAt, BLOCK, cutAt } from './mesh.js'
 
@@ -155,7 +156,7 @@ export function surfaceHit(
                 local.getComponent(i) >= v - epsilon &&
                 local.getComponent(i) <= v + 1 + epsilon,
             ) &&
-            (selectedPlane = rampPlanes(r).find(
+            (selectedPlane = boundaryPlanes(r).find(
               (pl) =>
                 Math.abs(pl.distance(...local.toArray())) <
                   epsilon * pl.length &&
@@ -167,9 +168,10 @@ export function surfaceHit(
           }
         }
     if (!previous) return
-    axis = isCylinder(previous)
-      ? selectedPlane.projection
-      : orientations[previous[5]].axis
+    axis =
+      previous.holes || isCylinder(previous)
+        ? selectedPlane.projection
+        : orientations[previous[5]].axis
   }
   const color =
     support && !manual ? bitAt(supportBits, ...cell.toArray()) : undefined
@@ -183,10 +185,11 @@ export function surfaceHit(
     if (!fine) return Math.floor(v / w) * w
     return w === 1 ? v : Math.round(local.getComponent(i)) - w / 2
   })
-  // Carving selects the exposed patch of the existing mesh. Placement
-  // selects the incoming brush's contact face, even across an automatic merge.
+  // A shaped cut uses the same contact profile as placement, facing inward.
+  // A square cut traces the exposed part of the existing surface.
+  const shapedCarve = tool === 1 && s.fly && (s.slope || s.cylinder)
   const target =
-    tool === 1
+    tool === 1 && !shapedCarve
       ? {
           frame,
           axis: selectedPlane?.projection ?? axis,
@@ -199,11 +202,11 @@ export function surfaceHit(
           triangle: hit.faceIndex,
           sign: Math.sign(n.getComponent(selectedPlane?.projection ?? axis)),
         }
-      : tool === 0
+      : tool === 0 || shapedCarve
         ? {
             frame,
             axis,
-            sign,
+            sign: shapedCarve ? -sign : sign,
             start: base.slice(),
             w,
             direction: s.slope ? (s.direction ?? 0) : null,
@@ -211,51 +214,62 @@ export function surfaceHit(
         : null
   if (diagonal) {
     if (fine) base[axis] = cell.getComponent(axis) + (sign > 0 ? 1 - w : 0)
-  } else if (tool === 0 || fine)
+  } else if (tool === 0 || fine || shapedCarve)
     base[axis] = plane - ((tool === 0 ? sign < 0 : sign > 0) ? w : 0)
   if (tool === 1) target.start = base.slice()
   if (tool === 0) {
     target.start[axis] = base[axis]
     // A cube on a diagonal fills the selected cut cells in place.
-    if (diagonal && !s.slope) target.sign = -sign
+    if (diagonal && !s.slope && !s.cylinder) target.sign = -sign
   }
   let cylinder,
     contactInset = 0
-  if (tool === 0 && s.cylinder) {
+  if ((tool === 0 || shapedCarve) && s.cylinder) {
     const { diameter, axis: along, profile, length } = s.round
     cylinder = cylinderSpec(w, diameter, along, profile, length, s.round.omit)
     const { dims, params } = cylinder
     const cap =
-      axis === along &&
+      (axis === along || shapedCarve) &&
       !fine &&
       !separate &&
       supportBits &&
       !manual &&
-      !diagonal &&
-      matchingCap(supportBits, cell.toArray(), axis, params)
+      (!diagonal || shapedCarve) &&
+      matchingCap(supportBits, cell.toArray(), along, params)
     for (let i = 0; i < 3; i++) {
-      if (i === axis) {
-        const end = diagonal ? cell.getComponent(i) + (sign < 0 ? 1 : 0) : plane
-        base[i] = end - (sign < 0 ? dims[i] : 0)
+      if (
+        shapedCarve &&
+        cap &&
+        along !== axis &&
+        (i !== along || cap[4] === dims[i])
+      ) {
+        base[i] = cap[i]
+      } else if (i === axis) {
+        const end = diagonal
+          ? cell.getComponent(i) + (target.sign < 0 ? 1 : 0)
+          : plane
+        base[i] = end - (target.sign < 0 ? dims[i] : 0)
       } else {
         const step = fine ? 1 : w
-        base[i] = cap
-          ? cap[i]
-          : Math.round((local.getComponent(i) - dims[i] / 2) / step) * step
+        base[i] =
+          cap && i !== along
+            ? cap[i]
+            : Math.round((local.getComponent(i) - dims[i] / 2) / step) * step
       }
     }
-    if (along !== axis && cylinder.skip.size) {
+    if (along !== axis && cylinder.skip.size && !cap) {
       const inset =
-        sectionInsets(s.round)[axis === cylinder.u ? 0 : 1][sign > 0 ? 0 : 1] *
-        w
+        sectionInsets(s.round)[axis === cylinder.u ? 0 : 1][
+          target.sign > 0 ? 0 : 1
+        ] * w
       contactInset = Math.floor(inset + epsilon)
-      base[axis] -= sign * contactInset
+      base[axis] -= target.sign * contactInset
     }
     target.start = base.slice()
     target.cylinder = cylinder
     target.capSign =
       along === axis
-        ? -sign
+        ? -target.sign
         : raycaster.ray.direction
               .clone()
               .transformDirection(inverse)
@@ -264,8 +278,24 @@ export function surfaceHit(
           : 1
   }
   let ramp
+  if (shapedCarve && s.slope) {
+    // Subtract exactly one held stamp, never the automatic extension.
+    const existing = previous ?? cutAt(supportBits, ...cell.toArray())
+    if (
+      !fine &&
+      !separate &&
+      existing?.length === 6 &&
+      existing[3] === w &&
+      existing[4] === w &&
+      existing[5] === s.direction
+    ) {
+      base.splice(0, 3, ...existing.slice(0, 3))
+    }
+    ramp = [...base, w, w, s.direction ?? 0]
+    target.start = base.slice()
+  }
   if (tool === 0 && s.slope) {
-    if (isCylinder(previous)) return
+    if (previous?.holes || isCylinder(previous)) return
     if (diagonal && empty) return
     const facing = orientations[s.direction ?? 0]
     const runs = facing.corner ? [facing, cornerRun(facing)] : [facing]

@@ -786,7 +786,8 @@ function Help() {
           Press V for cylinders. Open the profile above the hotbar to choose a
           2–5 cell diameter and cut out cells. Q and E scale the whole stamp.
           Stack on a matching cap to extend it. Hold Shift to bypass centering.
-          Carve removes individual bits after placement.
+          Right-click in flight to carve the held shape, including its rotation
+          and cut cells. Select 2 for square cuts.
         </p>
         <p>
           Each block holds 16 × 16 × 16 bits. Q halves brush size and movement
@@ -867,7 +868,9 @@ function App() {
             <Mouse />
             {s.fly
               ? s.tool < 2
-                ? 'LMB place · RMB destroy'
+                ? s.slope || s.cylinder
+                  ? 'LMB place · RMB carve shape'
+                  : 'LMB place · RMB destroy'
                 : 'Mouse look'
               : 'RMB orbit'}
           </span>

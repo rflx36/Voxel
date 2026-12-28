@@ -778,7 +778,7 @@ export class View {
         drag.painted = s.edit(hit, tool, false)
         if (s.fly && (tool !== 0 || drag.painted))
           this.held.use(tool, performance.now())
-        if (s.fly && tool <= 1 && drag.painted && !hit?.ramp) {
+        if (s.fly && tool <= 1 && drag.painted && (tool === 1 || !hit?.ramp)) {
           this.pressed = {
             tool,
             slot: s.tool,

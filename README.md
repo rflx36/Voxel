@@ -8,7 +8,7 @@ The editor opens in first person with **Checker** shading. Every voxel face has 
 
 Move the mouse up to look up and down to look down. Press **Y** to reverse the vertical direction. Press **?** to adjust sensitivity or inversion. Voxel remembers those settings locally. The viewport requests mouse capture on click or when you re-enter flight. If the browser blocks capture, move to the edge of the viewport to keep turning and move inward to stop. You can turn full circles and look straight up or down.
 
-In flight with Place or Carve selected, **left-click places** and **right-click destroys**. Hold either button to repeat. Each repeat requires a fresh surface hit. Undo reverses the whole stroke. Middle-click or Alt-click samples a color. Paint, Pick color and Select keep their left-click actions.
+In flight with Place or Carve selected, **left-click places** and **right-click carves with the held shape**. A slope or corner wedge cuts at its current rotation. Circles and cylinders use their selected axis, profile, length and cut grid. Material outside the shape stays in place, even within a single bit. Select **1** or **2** for a square cut. Hold either button to repeat. Each repeat requires a fresh surface hit. Undo reverses the whole stroke. Middle-click or Alt-click samples a color. Paint, Pick color and Select keep their left-click actions.
 
 **Hold C** with Place or Carve in flight to slide the brush across the targeted face in one-bit steps. The grid follows the surface, including rotated faces. Brighter lines mark every fourth bit. The brush stays the same size and cuts start at the surface. Release C to resume brush-sized snapping. **B** opens the palette in flight.
 
@@ -68,7 +68,7 @@ Aim near the high end of an intact matching incline to raise it or near the low 
 
 Press **V**. In free cursor mode, click the profile name above the hotbar. Pick a column from **2×2** through **5×5** and a row for a diamond, a flat-sided bevel or a point-up octagon. The large grid shows the actual cap triangles. Click a cell to cut or restore it along the entire length. The triangle count covers the full isolated stamp. Choose another profile or diameter to reset the cuts.
 
-**Q / E** scale each cell and the length step together. A 3×3 profile at 2 bits spans 6 bits. Length 1 makes a disk. Raise **L** up to 16 steps for a cylinder. **R** changes its axis. Aim at a matching cap to extend a pipe in the same group. Hold Shift to bypass cap alignment. Use Carve or right-click in flight to remove bits after placement. Check the merged triangles in **Clay + Wire**.
+**Q / E** scale each cell and the length step together. A 3×3 profile at 2 bits spans 6 bits. Length 1 makes a disk. Raise **L** up to 16 steps for a cylinder. **R** changes its axis. Aim at a matching cap to extend a pipe in the same group. Hold Shift to bypass cap alignment. Right-click in flight to cut a matching profile. Select **2** for individual square cuts. Check the merged triangles in **Clay + Wire**.
 
 ## Building and transforms
 

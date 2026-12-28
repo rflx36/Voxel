@@ -51,7 +51,9 @@ function rainbow() {
 function brushFace({ axis, sign, direction }) {
   const offset = sign > 0 ? 0 : 1
   const r = direction == null ? null : [0, 0, 0, 1, 1, direction]
-  let ring = r ? sidePatch(axis, offset, 0, 0, r, null)[0] : square(0, 0)
+  let ring = r
+    ? (sidePatch(axis, offset, 0, 0, r, null)[0] ?? [])
+    : square(0, 0)
   let lift = (p) => {
     const point = [0, 0, 0]
     point[axis] = offset

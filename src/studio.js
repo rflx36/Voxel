@@ -376,12 +376,12 @@ export class Studio {
       this.size,
       this.color,
       tools[tool],
-      tool === 0 ? hit.ramp : null,
-      tool === 0 && hit.cylinder
+      tool <= 1 ? hit.ramp : null,
+      tool <= 1 && hit.cylinder
         ? {
             extent: hit.cylinder.dims,
             cylinder: hit.cylinder,
-            keepOccupied: true,
+            keepOccupied: tool === 0,
           }
         : null,
     )

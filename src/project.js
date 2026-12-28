@@ -1,4 +1,5 @@
 import { isCylinder, validCylinder } from './cylinder.js'
+import { subtractCut } from './ramp-mesh.js'
 import { validSurface } from './surface.js'
 import { coverage, dimensions, orientations } from './ramp.js'
 import { key, unpack, BLOCK, EMPTY, subIndex, bitAt } from './mesh.js'
@@ -46,6 +47,8 @@ export function brush(
   const tileSize = round?.dims ?? [size, size, size]
   const params = round?.params ?? [size, size, region?.direction]
   const cuts = ramp || tiles || bits.cuts ? new Map(bits.cuts) : null
+  const carving = mode === 'Carve'
+  const differences = carving && (ramp || tiles) ? new WeakMap() : null
   for (let i = 0; i < extent[0]; i++)
     for (let j = 0; j < extent[1]; j++)
       for (let k = 0; k < extent[2]; k++) {
@@ -56,6 +59,7 @@ export function brush(
           slot = subIndex(x, y, z)
         const cell = bits.get(id)
         const old = Array.isArray(cell) ? cell[slot] : (cell ?? EMPTY)
+        if (carving && old === EMPTY) continue
         // All clipped bits in a tile reference one immutable shape.
         let piece = ramp
         if (round?.skip.size) {
@@ -75,8 +79,8 @@ export function brush(
         }
         const shape = piece ? coverage(piece, x, y, z) : 0
         // The bounding box outside the polygon is not part of the brush.
-        if (round && (!shape || (region.keepOccupied && old !== EMPTY)))
-          continue
+        if (piece && !shape && (carving || round)) continue
+        if (round && !carving && region.keepOccupied && old !== EMPTY) continue
         if (region && mode === 'Place' && !region.replace && old !== EMPTY)
           throw Error(
             'Occupied bit at [' +
@@ -92,8 +96,24 @@ export function brush(
             continue
           if (mode === 'Paint' && old === color) continue
         }
+        let value = carving || (piece && !shape) ? EMPTY : color
         if (cuts && mode !== 'Paint') {
-          if (shape === 1) cuts.set(id * 8 + slot, piece)
+          if (carving && shape === 1) {
+            if (!differences.has(piece)) differences.set(piece, new Map())
+            const index = id * 8 + slot
+            const previous = cuts.get(index)
+            const remainder = subtractCut(
+              previous,
+              piece,
+              [x, y, z],
+              differences.get(piece),
+            )
+            if (remainder === previous) continue
+            if (remainder) {
+              cuts.set(index, remainder)
+              value = old
+            } else cuts.delete(index)
+          } else if (shape === 1) cuts.set(id * 8 + slot, piece)
           else cuts.delete(id * 8 + slot)
         }
         let parts = changed.get(id)
@@ -101,7 +121,7 @@ export function brush(
           parts = Array.isArray(cell) ? cell.slice() : Array(8).fill(old)
           changed.set(id, parts)
         }
-        parts[slot] = mode === 'Carve' || (piece && !shape) ? EMPTY : color
+        parts[slot] = value
       }
   if (!changed.size) return bits
   const result = new Map(bits)
@@ -218,42 +238,56 @@ export function load(data) {
         shapes = new Map()
       for (const item of storedCuts) {
         check(Array.isArray(item) && item.length === 2)
-        let [id, r] = item
-        check(
-          Number.isSafeInteger(id) &&
-            Array.isArray(r) &&
-            (r.length === 6 || r.length === 8 || isCylinder(r)) &&
-            r.every(Number.isSafeInteger),
-        )
-        const descriptor = r.join()
-        if (shapes.has(descriptor)) r = shapes.get(descriptor)
-        else shapes.set(descriptor, r)
-        const [x, y, z, w, h, d] = r
-        check(
-          (isCylinder(r)
-            ? validCylinder(r)
-            : [1, 2, 4, 8, 16].includes(w) &&
-              h >= w &&
-              h <= 1024 &&
-              d >= 0 &&
-              d < orientations.length &&
-              (r.length === 6 ||
-                (r[6] >= w &&
-                  r[7] >= w &&
-                  r[6] <= 1024 &&
-                  r[7] <= 1024 &&
-                  h * r[6] * r[7] <= 16000000))) &&
-            [x, y, z].every((v) => Math.abs(v) <= 64000),
-        )
+        const [id, stored] = item
+        check(Number.isSafeInteger(id))
         const p = unpack(Math.floor(id / 8)).map(
           (v, i) => v * 2 + ((id >> i) & 1),
         )
-        const extent = dimensions(r)
-        check(
-          p.every((v, i) => v >= r[i] && v < r[i] + extent[i]) &&
-            bitAt(bits, ...p) != null &&
-            coverage(r, ...p) === 1,
-        )
+        check(bitAt(bits, ...p) != null)
+        const readStamp = (r) => {
+          check(
+            Array.isArray(r) &&
+              (r.length === 6 || r.length === 8 || isCylinder(r)) &&
+              r.every(Number.isSafeInteger),
+          )
+          const descriptor = r.join()
+          if (shapes.has(descriptor)) r = shapes.get(descriptor)
+          else shapes.set(descriptor, r)
+          const [x, y, z, w, h, d] = r
+          check(
+            (isCylinder(r)
+              ? validCylinder(r)
+              : [1, 2, 4, 8, 16].includes(w) &&
+                h >= w &&
+                h <= 1024 &&
+                d >= 0 &&
+                d < orientations.length &&
+                (r.length === 6 ||
+                  (r[6] >= w &&
+                    r[7] >= w &&
+                    r[6] <= 1024 &&
+                    r[7] <= 1024 &&
+                    h * r[6] * r[7] <= 16000000))) &&
+              [x, y, z].every((v) => Math.abs(v) <= 64000),
+          )
+
+          const extent = dimensions(r)
+          check(
+            p.every((v, i) => v >= r[i] && v < r[i] + extent[i]) &&
+              coverage(r, ...p) === 1,
+          )
+          return r
+        }
+        let r
+        if (Array.isArray(stored)) r = readStamp(stored)
+        else {
+          check(Array.isArray(stored?.holes) && stored.holes.length > 0)
+          const solid = stored.solid === null ? null : readStamp(stored.solid)
+          const holes = stored.holes.map(readStamp)
+          const key = JSON.stringify([solid, ...holes])
+          if (!shapes.has(key)) shapes.set(key, { solid, holes })
+          r = shapes.get(key)
+        }
         cuts.set(id, r)
       }
       if (cuts.size) bits.cuts = cuts

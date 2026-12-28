@@ -1,3 +1,4 @@
+import { isCylinder, cylinderSize, cylinderPlanes } from './cylinder.js'
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 
 // Each wedge has a signed rise axis and a perpendicular downhill axis.
@@ -42,6 +43,7 @@ export function rotateWedge(id, around = 1) {
 }
 
 export function dimensions(r) {
+  if (isCylinder(r)) return cylinderSize(r)
   const size = [r[3], r[3], r[3]]
   const { axis, run } = orientations[r[5]]
   size[axis] = r[4]
@@ -56,6 +58,11 @@ export function dimensions(r) {
 const planes = new WeakMap()
 export function rampPlanes(r) {
   if (planes.has(r)) return planes.get(r)
+  if (isCylinder(r)) {
+    const result = cylinderPlanes(r)
+    planes.set(r, result)
+    return result
+  }
   const o = orientations[r[5]]
   const result = [makePlane(r, o)]
   if (o.corner) result.push(makePlane(r, { ...o, ...cornerRun(o) }))

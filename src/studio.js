@@ -47,6 +47,8 @@ export class Studio {
   focused = false
   active = 0
   tool = 0
+  cylinder = false
+  round = { diameter: 2, axis: 1, profile: 2, length: 1, omit: [] }
   slope = false
   separateSlope = false
   direction = 0
@@ -57,7 +59,7 @@ export class Studio {
     return this.slope && this.direction >= cornerOffset
   }
   get slot() {
-    return this.slope ? (this.corner ? 9 : 8) : this.tool
+    return this.cylinder ? 10 : this.slope ? (this.corner ? 9 : 8) : this.tool
   }
   mode = CHECKER
   grid = false
@@ -202,13 +204,24 @@ export class Studio {
     this.direction = rotateWedge(this.direction, axis)
     this.refresh()
   }
+  setRound(patch) {
+    if (
+      (patch.diameter != null && patch.diameter !== this.round.diameter) ||
+      (patch.profile != null && patch.profile !== this.round.profile)
+    )
+      this.round.omit = []
+    Object.assign(this.round, patch)
+    if (this.view) this.view.pressed = null
+    this.refresh()
+  }
   setTool(index) {
     if (this.editor) this.editor.kind = ''
+    this.cylinder = index === 10
     this.slope = index === 8 || index === 9
     if (this.slope)
       this.direction =
         (this.direction % cornerOffset) + (index === 9 ? cornerOffset : 0)
-    if (this.slope) index = 0
+    if (this.slope || this.cylinder) index = 0
     if (this.view) this.view.pressed = null
     this.menu = ''
     if (this.fly && index >= 5) this.view.fly(false)
@@ -239,6 +252,7 @@ export class Studio {
     this.menu = ''
     this.tool = 0
     this.slope = false
+    this.cylinder = false
     this.size = BLOCK
     this.change(doc, initialGroup(doc))
     this.view.home()
@@ -282,6 +296,7 @@ export class Studio {
       : group('Group ' + (this.groups.length + 1))
     this.menu = ''
     this.slope = false
+    this.cylinder = false
     this.tool = copy ? 5 : 0
     this.change(
       { ...this.doc, groups: [...this.groups, next] },
@@ -362,6 +377,13 @@ export class Studio {
       this.color,
       tools[tool],
       tool === 0 ? hit.ramp : null,
+      tool === 0 && hit.cylinder
+        ? {
+            extent: hit.cylinder.dims,
+            cylinder: hit.cylinder,
+            keepOccupied: true,
+          }
+        : null,
     )
     if (bits === current) return false
     if (

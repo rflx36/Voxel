@@ -1,0 +1,218 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { Raycaster, Group, Mesh, Vector3, PlaneGeometry } from 'three'
+import { execute, describe } from '../src/commands.js'
+import { group, save, load } from '../src/project.js'
+import { geometry, bitAt, cutAt } from '../src/mesh.js'
+import { profiles, profilePoints } from '../src/cylinder.js'
+import { sectionPreview } from '../src/cross-section.js'
+import { exportModel } from '../src/export.js'
+import { surfaceHit } from '../src/placement.js'
+import { traceTarget } from '../src/outline.js'
+import './glb-browser.js'
+
+const start = () => ({
+  doc: { name: 'Study', groups: [group('Round')] },
+  active: 0,
+})
+const place = { op: 'place', at: [0, 0, 0], shape: 'cylinder' }
+const build = (attrs, ...rest) =>
+  execute(start(), [{ ...place, ...attrs }, ...rest]).doc.groups[0]
+function measure(g) {
+  const geo = geometry(g.bits, true)
+  const p = geo.attributes.position
+  const at = (i) => new Vector3().fromBufferAttribute(p, i)
+  let volume = 0
+  for (let i = 0; i < p.count; i += 3)
+    volume += at(i).dot(at(i + 1).cross(at(i + 2))) / 6
+  geo.dispose()
+  return { tris: p.count / 3, volume }
+}
+test('all profiles scale on each axis and matching sections merge at the minimum prism triangle count', () => {
+  for (const [id, profile] of profiles.entries())
+    for (const diameter of [2, 3, 4, 5]) {
+      const points = profilePoints(diameter, id)
+      const area = points.reduce((sum, [x, y], i) => {
+        const [u, v] = points[(i + 1) % points.length]
+        return sum + (x * v - y * u) / 2
+      }, 0)
+      const preview = sectionPreview(diameter, id, [])
+      assert.equal(preview.count, 4 * points.length - 4)
+      assert.equal(preview.triangles.length, points.length - 2)
+      for (const [i, axis] of ['x', 'y', 'z'].entries())
+        for (const size of [1, 2]) {
+          const count = [1, 1, 1]
+          count[i] = 3
+          const g = build({
+            op: 'fill',
+            count,
+            at: [-3, -5, -7],
+            axis,
+            diameter,
+            profile,
+            size,
+          })
+          const { tris, volume } = measure(g)
+          assert.equal(
+            tris,
+            preview.count,
+            [axis, diameter, profile, size].join(),
+          )
+          assert.ok(Math.abs(volume - area * 3 * size ** 3) < 0.0001)
+        }
+    }
+})
+test('a hollow stamp and a later cut produce the same open pipe and persist through paint and save', () => {
+  const stamp = { diameter: 3, length: 3, size: 2 }
+  const g = build({ ...stamp, omit: [[1, 1]] })
+  const cut = { op: 'delete', at: [2, 0, 2], extent: [2, 6, 2] }
+  const carved = build(stamp, cut)
+  assert.deepEqual(measure(carved), measure(g))
+  assert.equal(measure(carved).tris, 48)
+  const painted = build(stamp, cut, {
+    op: 'paint',
+    at: [0, 1, 0],
+    extent: [2, 1, 2],
+    color: '#582673',
+  })
+  const saved = load(save({ name: 'Paint', groups: [painted] }, 0)).groups[0]
+  assert.equal(bitAt(saved.bits, 1, 1, 0), 0x582673)
+  assert.ok(cutAt(saved.bits, 1, 1, 0))
+  assert.equal(bitAt(saved.bits, 3, 1, 3), undefined)
+  assert.deepEqual(measure(saved), measure(g))
+  const clipped = build(
+    { diameter: 3, shape: 'circle' },
+    { op: 'delete', at: [2, 0, 2], extent: [1, 1, 1] },
+  )
+  assert.equal(measure(clipped).tris, sectionPreview(3, 2, [[2, 2]]).count)
+  assert.ok(measure(clipped).volume < measure(build({ diameter: 3 })).volume)
+})
+test('axis and asymmetric cut mask rotate together and omitted cells stay untouched', () => {
+  const disk = { shape: 'circle', diameter: 3, omit: [[0, 0]] }
+  const g = build({ ...disk, rotation: [0, 90, 0] })
+  assert.equal(bitAt(g.bits, 2, 0, 0), undefined)
+  assert.ok(bitAt(g.bits, 0, 0, 0) != null)
+  const turned = build({ ...disk, rotation: [90, 0, 0] })
+  assert.equal(bitAt(turned.bits, 0, 2, 0), undefined)
+  assert.equal(cutAt(turned.bits, 0, 0, 0)[5], 2)
+  const center = build(
+    { shape: 'cube', size: 1, at: [1, 0, 1], color: '#156485' },
+    { ...place, diameter: 3, omit: [[1, 1]], replace: true },
+  )
+  assert.equal(bitAt(center.bits, 1, 0, 1), 0x156485)
+  assert.equal(measure(center).tris, 28)
+})
+test('surface placement aligns to a matching cap, outlines its rim and allows carving a curved wall', () => {
+  const current = build({ diameter: 3 })
+  const root = new Group()
+  const mesh = new Mesh(geometry(current.bits, true))
+  mesh.userData.index = 0
+  root.add(mesh)
+  root.updateMatrixWorld()
+  const state = {
+    current,
+    active: 0,
+    groups: [current],
+    cylinder: true,
+    round: { diameter: 3, length: 1, axis: 1, profile: 2, omit: [] },
+    fly: false,
+    size: 1,
+  }
+  const aim = (eye, dir, tool) =>
+    surfaceHit(
+      new Raycaster(new Vector3(...eye), new Vector3(...dir)),
+      [root],
+      { visible: false },
+      state,
+      tool,
+    )
+  const cap = aim([0.4, 10, 1.5], [0, -1, 0], 0)
+  assert.deepEqual(cap.base, [0, 1, 0])
+  assert.equal(traceTarget(cap.target).length, 48)
+  const side = aim([5, 0.5, 0.9], [-1, 0, 0], 1)
+  assert.deepEqual(side.base, [2, 0, 0])
+  assert.ok(traceTarget(side.target).length >= 18)
+  assert.equal(aim([10, 10, 10], [0, -1, 0], 0), undefined)
+})
+test('a sideways cylinder rests on the remaining row and shows the length of its cut outline', () => {
+  const current = group('Horizontal')
+  const root = new Group()
+  root.add(new Mesh())
+  const floor = new Mesh(new PlaneGeometry(100, 100))
+  floor.rotation.x = -Math.PI / 2
+  floor.updateMatrixWorld()
+  const state = {
+    current,
+    active: 0,
+    groups: [current],
+    cylinder: true,
+    round: {
+      diameter: 3,
+      length: 4,
+      axis: 0,
+      profile: 2,
+      omit: [
+        [0, 0],
+        [0, 1],
+        [0, 2],
+      ],
+    },
+    fly: false,
+    size: 2,
+  }
+  const hit = surfaceHit(
+    new Raycaster(new Vector3(5, 10, 5), new Vector3(0, -1, 0)),
+    [root],
+    floor,
+    state,
+    0,
+  )
+  assert.equal(hit.base[1], -2)
+  const xs = traceTarget(hit.target).filter((_, i) => i % 3 === 0)
+  assert.equal(Math.max(...xs) - Math.min(...xs), 4 / 3)
+})
+test('invalid diameters, lengths, masks, and locked groups are rejected', () => {
+  for (const attr of [
+    { diameter: 1 },
+    { diameter: 6 },
+    { length: 1025 },
+    { length: 100, size: 16 },
+    { shape: 'circle', length: 2 },
+    { omit: [[2, 0]] },
+    {
+      omit: [
+        [0, 0],
+        [0, 1],
+        [1, 0],
+        [1, 1],
+      ],
+    },
+    { shape: 'cube', diameter: 3 },
+  ])
+    assert.throws(() => build(attr))
+  const scene = start()
+  scene.doc.groups[0].locked = true
+  assert.throws(() => execute(scene, [place]), /locked/)
+})
+test('the pipe example exports as one optimized hollow cylinder', async () => {
+  const input = JSON.parse(
+    readFileSync(new URL('../examples/pipe.json', import.meta.url)),
+  )
+  const scene = execute(start(), input)
+  const g = scene.doc.groups[scene.active]
+  assert.equal(
+    describe(scene, { points: [[1, 0, 0]] }).samples[0].shape,
+    'cylinder',
+  )
+  assert.equal(measure(g).tris, 48)
+  const bytes = Buffer.from(await exportModel([g]))
+  const glb = JSON.parse(
+    bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)),
+  )
+  const prim = glb.meshes[0].primitives[0]
+  assert.equal(
+    glb.accessors[prim.indices ?? prim.attributes.POSITION].count,
+    144,
+  )
+})

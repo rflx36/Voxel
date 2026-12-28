@@ -273,6 +273,8 @@ function buildGeometry(bits, mergeColors) {
                 if (color !== incline.tint) incline.mixed = true
                 incline.patches.push(patch)
               }
+            // Adjacent cells clipped by the same solid have identical shared faces.
+            if (own && own === across) continue
             if (!across && other != null && other !== EMPTY) continue
             for (const poly of sidePatch(
               a,
@@ -370,7 +372,7 @@ function buildGeometry(bits, mergeColors) {
       const gcd = (a, b) => (b ? gcd(b, a % b) : a)
       const rise = Math.round(Math.abs(normal[drive]) * plane.length)
       const run = Math.round(Math.abs(normal[projection]) * plane.length)
-      const density = rise / gcd(rise, run)
+      const density = plane.density ?? rise / gcd(rise, run)
       projectPaint(
         paint,
         pos,

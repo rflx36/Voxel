@@ -1,3 +1,4 @@
+import { isCylinder, validCylinder } from './cylinder.js'
 import { validSurface } from './surface.js'
 import { coverage, dimensions, orientations } from './ramp.js'
 import { key, unpack, BLOCK, EMPTY, subIndex, bitAt } from './mesh.js'
@@ -40,7 +41,10 @@ export function brush(
     region?.extent ?? (ramp ? dimensions(ramp) : [size, size, size])
   if (base.some((v, i) => v < -64000 || v + extent[i] > 64000)) return bits
   const changed = new Map()
-  const tiles = region?.direction != null ? new Map() : null
+  const tiles = region?.direction != null || region?.cylinder ? new Map() : null
+  const round = region?.cylinder
+  const tileSize = round?.dims ?? [size, size, size]
+  const params = round?.params ?? [size, size, region?.direction]
   const cuts = ramp || tiles || bits.cuts ? new Map(bits.cuts) : null
   for (let i = 0; i < extent[0]; i++)
     for (let j = 0; j < extent[1]; j++)
@@ -52,31 +56,33 @@ export function brush(
           slot = subIndex(x, y, z)
         const cell = bits.get(id)
         const old = Array.isArray(cell) ? cell[slot] : (cell ?? EMPTY)
+        // All clipped bits in a tile reference one immutable shape.
+        let piece = ramp
+        if (round?.skip.size) {
+          const p = [i, j, k]
+          const a = Math.floor(p[round.u] / size) % round.diameter
+          const b = Math.floor(p[round.v] / size) % round.diameter
+          if (round.skip.has(a * round.diameter + b)) continue
+        }
+        if (tiles) {
+          const a = i - (i % tileSize[0]),
+            b = j - (j % tileSize[1]),
+            c = k - (k % tileSize[2])
+          const tile = (a * extent[1] + b) * extent[2] + c
+          if (!tiles.has(tile))
+            tiles.set(tile, [base[0] + a, base[1] + b, base[2] + c, ...params])
+          piece = tiles.get(tile)
+        }
+        const shape = piece ? coverage(piece, x, y, z) : 0
+        // The bounding box outside the polygon is not part of the brush.
+        if (round && (!shape || (region.keepOccupied && old !== EMPTY)))
+          continue
         if (region && mode === 'Place' && !region.replace && old !== EMPTY)
           throw Error(
             'Occupied bit at [' +
               [x, y, z].join(', ') +
               ']. Move the piece or specify replace:true.',
           )
-        // One immutable ramp per tile, sharing a single map copy for the whole fill.
-        let piece = ramp
-        if (tiles) {
-          const a = i - (i % size),
-            b = j - (j % size),
-            c = k - (k % size)
-          const tile = (a * extent[1] + b) * extent[2] + c
-          if (!tiles.has(tile))
-            tiles.set(tile, [
-              base[0] + a,
-              base[1] + b,
-              base[2] + c,
-              size,
-              size,
-              region.direction,
-            ])
-          piece = tiles.get(tile)
-        }
-        const shape = piece ? coverage(piece, x, y, z) : 0
         if (!piece) {
           if (
             mode === 'Place'
@@ -208,29 +214,35 @@ export function load(data) {
           Array.isArray(storedCuts) &&
           storedCuts.length <= bits.size * 8,
       )
-      const cuts = new Map()
+      const cuts = new Map(),
+        shapes = new Map()
       for (const item of storedCuts) {
         check(Array.isArray(item) && item.length === 2)
-        const [id, r] = item
+        let [id, r] = item
         check(
           Number.isSafeInteger(id) &&
             Array.isArray(r) &&
-            (r.length === 6 || r.length === 8) &&
+            (r.length === 6 || r.length === 8 || isCylinder(r)) &&
             r.every(Number.isSafeInteger),
         )
+        const descriptor = r.join()
+        if (shapes.has(descriptor)) r = shapes.get(descriptor)
+        else shapes.set(descriptor, r)
         const [x, y, z, w, h, d] = r
         check(
-          [1, 2, 4, 8, 16].includes(w) &&
-            h >= w &&
-            h <= 1024 &&
-            d >= 0 &&
-            d < orientations.length &&
-            (r.length === 6 ||
-              (r[6] >= w &&
-                r[7] >= w &&
-                r[6] <= 1024 &&
-                r[7] <= 1024 &&
-                h * r[6] * r[7] <= 16000000)) &&
+          (isCylinder(r)
+            ? validCylinder(r)
+            : [1, 2, 4, 8, 16].includes(w) &&
+              h >= w &&
+              h <= 1024 &&
+              d >= 0 &&
+              d < orientations.length &&
+              (r.length === 6 ||
+                (r[6] >= w &&
+                  r[7] >= w &&
+                  r[6] <= 1024 &&
+                  r[7] <= 1024 &&
+                  h * r[6] * r[7] <= 16000000))) &&
             [x, y, z].every((v) => Math.abs(v) <= 64000),
         )
         const p = unpack(Math.floor(id / 8)).map(

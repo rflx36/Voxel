@@ -1,6 +1,13 @@
+import {
+  profiles,
+  isCylinder,
+  cylinderSpec,
+  orientSection,
+} from './cylinder.js'
 import { z } from 'zod'
 import { group, anchor, liveBits, groupCells, brush } from './project.js'
 import { bitAt, bitCount, cutAt, BLOCK, unpack, EMPTY } from './mesh.js'
+import { hasSection } from './cross-section.js'
 import { cornerOffset, rotateWedge } from './ramp.js'
 
 const vector = z.array(z.number().min(-1000000).max(1000000)).length(3)
@@ -18,11 +25,40 @@ const color = z.string().regex(/^#[0-9A-Fa-f]{6}$/)
 const piece = {
   ...target,
   at,
-  shape: z.enum(['cube', 'wedge', 'corner_wedge']),
+  shape: z.enum(['cube', 'wedge', 'corner_wedge', 'circle', 'cylinder']),
+  omit: z
+    .array(z.array(z.int().min(0).max(4)).length(2))
+    .max(25)
+    .optional()
+    .describe(
+      'Skip [u,v] cross-section cells along the length. Axes are YZ for X, XZ for Y, XY for Z.',
+    ),
+  diameter: z
+    .int()
+    .min(2)
+    .max(5)
+    .optional()
+    .describe('Circle or cylinder width in size steps, default 2.'),
+  length: z
+    .int()
+    .min(1)
+    .max(1024)
+    .optional()
+    .describe('Cylinder length in size steps, default 1. Maximum 1024 bits.'),
+  profile: z
+    .enum(profiles)
+    .optional()
+    .describe('Circle or cylinder cross section. Default octagon.'),
+  axis: z
+    .enum(['x', 'y', 'z', 'X', 'Y', 'Z'])
+    .optional()
+    .describe('Cylinder extrusion axis. Default Y.'),
   size: z
     .union([1, 2, 4, 8, 16].map((n) => z.literal(n)))
     .optional()
-    .describe('Edge in bits. Default 16.'),
+    .describe(
+      'Step in bits. Default 1 for circles and cylinders, 16 otherwise.',
+    ),
   rotation: z
     .array(z.int().multipleOf(90).min(-3600).max(3600))
     .length(3)
@@ -35,7 +71,7 @@ const piece = {
     .boolean()
     .optional()
     .describe(
-      'Explicitly overwrite the box including the empty portion of every wedge. Default false.',
+      'Overwrite occupied bits. Wedges replace the entire box. Round pieces skip omitted cells and empty corners. Default false.',
     ),
 }
 const region = {
@@ -144,23 +180,60 @@ function orient(c) {
 }
 
 function applyBrush(g, c, budget) {
-  const map = liveBits(g),
-    size = c.size ?? BLOCK
+  const map = liveBits(g)
+  const round = c.shape === 'cylinder' || c.shape === 'circle'
+  const size = c.size ?? (round ? 1 : BLOCK)
+  if (
+    !round &&
+    [c.axis, c.diameter, c.length, c.profile, c.omit].some((v) => v != null)
+  )
+    throw Error('Cylinder options require shape circle or cylinder')
+  let cylinder
+  if (round) {
+    if (c.shape === 'circle' && c.length > 1)
+      throw Error('Use cylinder for more than one layer')
+    if (size * (c.length ?? 1) > 1024)
+      throw Error('Maximum cylinder length is 1024 bits')
+    const diameter = c.diameter ?? 2
+    const { axis, omit } = orientSection(
+      'xyz'.indexOf((c.axis ?? 'y').toLowerCase()),
+      diameter,
+      c.omit,
+      c.rotation,
+    )
+    if (c.omit?.some((p) => p.some((a) => a >= diameter)))
+      throw Error('Omitted cell outside cylinder grid')
+    cylinder = cylinderSpec(
+      size,
+      diameter,
+      axis,
+      profiles.indexOf(c.profile ?? 'octagon'),
+      c.length ?? 1,
+      omit,
+    )
+    if (cylinder.skip.size && !hasSection(cylinder))
+      throw Error('A cylinder needs at least one occupied cell')
+  }
   const place = c.op === 'place' || c.op === 'fill'
   const count = c.count ?? [1, 1, 1]
-  const extent = c.extent ?? count.map((n) => n * size)
+  const extent =
+    c.extent ?? count.map((n, i) => n * (cylinder?.dims[i] ?? size))
   if (c.at.some((v, i) => v + extent[i] > 64000))
     throw Error('Region extends beyond the project grid')
   const volume = extent.reduce((a, b) => a * b)
   if ((budget.visits += volume) > 2097152)
     throw Error('More than 2,097,152 bit visits. Split the batch.')
-  const direction = place ? orient(c) : null
-  if (direction != null && (budget.wedges += volume / size ** 3) > 8192)
-    throw Error('More than 8,192 wedge tiles. Split the batch.')
+  const direction = place && !round ? orient(c) : null
+  if (
+    (round || direction != null) &&
+    (budget.shapes += count.reduce((a, b) => a * b)) > 8192
+  )
+    throw Error('More than 8,192 shaped tiles. Split the batch.')
   const mode = place ? 'Place' : c.op === 'delete' ? 'Carve' : 'Paint'
   const tint = parseInt((c.color ?? '#e1dbd6').slice(1), 16)
   const bits = brush(map, c.at, size, tint, mode, null, {
     extent,
+    cylinder,
     direction,
     replace: c.replace === true,
   })
@@ -183,7 +256,7 @@ export function execute(snapshot, input) {
   }
   const groups = snapshot.doc.groups.slice()
   let active = snapshot.active
-  const budget = { visits: 0, wedges: 0 }
+  const budget = { visits: 0, shapes: 0 }
   for (const [n, c] of parsed.data.entries()) {
     try {
       if (c.op === 'group.create') {
@@ -293,13 +366,22 @@ export function describe({ doc, active }, query = {}) {
               at,
               color:
                 tint == null ? null : '#' + tint.toString(16).padStart(6, '0'),
-              ...(cut
+              ...(isCylinder(cut)
                 ? {
-                    shape: cut[5] >= cornerOffset ? 'corner_wedge' : 'wedge',
+                    shape: 'cylinder',
                     origin: cut.slice(0, 3),
-                    orientation: cut[5],
+                    diameterBits: cut[3],
+                    lengthBits: cut[4],
+                    axis: 'xyz'[cut[5]],
+                    profile: profiles[cut[6]],
                   }
-                : {}),
+                : cut
+                  ? {
+                      shape: cut[5] >= cornerOffset ? 'corner_wedge' : 'wedge',
+                      origin: cut.slice(0, 3),
+                      orientation: cut[5],
+                    }
+                  : {}),
             }
           }),
         }

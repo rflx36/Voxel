@@ -3,6 +3,8 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { clip, square, sidePatch, inclinePatch } from './ramp-mesh.js'
+import { profilePoints, crossAxes } from './cylinder.js'
+import { sectionPreview } from './cross-section.js'
 import { rampPlanes } from './ramp.js'
 
 function edges(shape) {
@@ -80,6 +82,49 @@ function brushFace({ axis, sign, direction }) {
 export function traceTarget(target) {
   const { axis, geometry, triangle, plane, drive, shear, start, w, sign } =
     target
+  if (target.cylinder) {
+    const [diameter, length, along, profile] = target.cylinder.params
+    const { skip, diameter: d } = target.cylinder
+    const [u, v] = crossAxes[along]
+    const lift = ([x, y]) => {
+      const p = []
+      p[u] = x / d - 0.5
+      p[v] = y / d - 0.5
+      p[along] = (target.capSign * length) / (2 * diameter)
+      return p
+    }
+    let ring, points
+    if (skip.size) {
+      const omit = [...skip].map((i) => [Math.floor(i / d), i % d])
+      const { triangles } = sectionPreview(d, profile, omit)
+      const edges = new Map()
+      for (const tri of triangles)
+        for (let i = 0; i < 3; i++) {
+          const a = tri[i],
+            b = tri[(i + 1) % 3],
+            key = [a.join(), b.join()].sort().join('|')
+          if (!edges.delete(key)) edges.set(key, [lift(a), lift(b)])
+        }
+      ring = [...edges.values()].flat()
+      points = ring.flat()
+    } else {
+      ring = profilePoints(d, profile).map(lift)
+      points = ring.flatMap((p, i) => [...p, ...ring[(i + 1) % ring.length]])
+    }
+    if (along !== axis) {
+      // Two rails indicate the full length when the cap is edge-on.
+      const across = 3 - axis - along
+      for (const sign of [-1, 1]) {
+        const end = ring
+          .slice()
+          .sort((a, b) => sign * (a[across] - b[across]))[0]
+        const other = end.slice()
+        other[along] *= -1
+        points.push(...end, ...other)
+      }
+    }
+    return points
+  }
   if (!geometry) return brushFace(target)
   const u = (axis + 1) % 3,
     v = (axis + 2) % 3
@@ -191,13 +236,20 @@ export class BrushOutline extends LineSegments2 {
     this.material = this.placement
     const { frame, geometry, triangle, axis, plane, shear, drive, start, w } =
       target
-    const center = start.map((x) => x + w / 2)
+    const center = start.map((x, i) => x + (target.cylinder?.dims[i] ?? w) / 2)
     if (geometry) center[axis] = plane + (shear ? center[drive] * shear : 0)
     cursor.position.fromArray(center).applyMatrix4(frame)
-    cursor.scale.setScalar(w)
+    cursor.scale.setScalar(target.cylinder?.params[0] ?? w)
     const key = geometry
       ? [triangle, axis, ...center, start[axis], w].join()
-      : [axis, target.sign, target.direction].join()
+      : [
+          axis,
+          target.sign,
+          target.direction,
+          target.capSign,
+          target.cylinder?.params,
+          ...(target.cylinder?.skip ?? []),
+        ].join()
     if (this.last?.geometry !== geometry || this.last?.key !== key) {
       const points = traceTarget(target)
       this.last = { geometry, key }

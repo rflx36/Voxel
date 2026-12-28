@@ -32,7 +32,7 @@ const blackWire = new T.MeshBasicMaterial({
   color: 0x000000,
   depthWrite: false,
 })
-const slotOrder = [0, 8, 9, 1, 2, 3, 4, 5, 6, 7]
+const slotOrder = [0, 8, 9, 10, 1, 2, 3, 4, 5, 6, 7]
 
 // Flight holds a steady pace after focusing. Orbit navigation also respects
 // camera distance. Both scale all three axes by the current brush size.
@@ -664,7 +664,8 @@ export class View {
       down('Space') -
         Math.max(
           down('KeyJ'),
-          !this.s.fly && (this.s.slope || this.s.editor?.enabled)
+          !this.s.fly &&
+            (this.s.slope || this.s.cylinder || this.s.editor?.enabled)
             ? 0
             : Math.max(down('ShiftLeft'), down('ShiftRight')),
         ),
@@ -711,7 +712,7 @@ export class View {
       const held = keys.has('ShiftLeft') || keys.has('ShiftRight')
       if (s.separateSlope === held) return
       s.separateSlope = held
-      if (s.slope) {
+      if (s.slope || s.cylinder) {
         this.dirty = true
         s.ui()
       }
@@ -822,7 +823,7 @@ export class View {
         }
         return
       }
-      if (drag?.b === 0 && drag.tool <= 2 && !s.slope) {
+      if (drag?.b === 0 && drag.tool <= 2 && !s.slope && !s.cylinder) {
         const dx = e.clientX - drag.x,
           dy = e.clientY - drag.y
         if (Math.hypot(dx, dy) >= 5) {
@@ -864,7 +865,7 @@ export class View {
         if (e.ctrlKey || e.shiftKey)
           (s.editor.enabled ? s.editor : s).sizeBy(-d)
         else if (s.fly || e.altKey) {
-          const count = s.fly ? 7 : slotOrder.length
+          const count = s.fly ? 8 : slotOrder.length
           const i = slotOrder.indexOf(s.slot)
           s.setTool(slotOrder[(i + d + count) % count])
         } else {
@@ -948,6 +949,20 @@ export class View {
       if (s.editor.enabled && k === 'Delete') {
         s.editor.remove()
         return
+      }
+      if (k === 'KeyV') s.setTool(10)
+      if (s.cylinder && !s.editor.enabled) {
+        const { diameter, profile, axis, length } = s.round
+        if (k === 'KeyR') s.setRound({ axis: (axis + 1) % 3 })
+        if (k === 'KeyP') s.setRound({ profile: (profile + 1) % 3 })
+        if (k === 'Comma' || k === 'Period')
+          s.setRound({
+            diameter: clamp(diameter + (k === 'Comma' ? -1 : 1), 2, 5),
+          })
+        if (k === 'Semicolon' || k === 'Quote')
+          s.setRound({
+            length: clamp(length + (k === 'Semicolon' ? -1 : 1), 1, 16),
+          })
       }
       if (s.slope && !s.editor.enabled) {
         if (k === 'KeyR') s.turnSlope(1)

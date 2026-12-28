@@ -33,6 +33,10 @@ Choose the project name in the header to rename the scene, start with one block,
 | Wheel in flight | Cycle building and selection tools |
 | 1 / 2 / 3 | Place cube / carve / paint |
 | 9 / 0 | Place a slope / corner wedge |
+| V | Select circle / cylinder |
+| R / P with cylinder | Cycle axis / profile |
+| Comma / period | Decrease / increase diameter |
+| Semicolon / apostrophe | Shorten / lengthen cylinder |
 | X / R / Z | Rotate a wedge 90° about local X / Y / Z |
 | Hold Shift with a wedge | Place separately for this click |
 | 4, middle-click in flight or Alt-click | Sample a bit color |
@@ -60,6 +64,12 @@ Aim near the high end of an intact matching incline to raise it or near the low 
 
 **Clay + Wire** draws visible triangle edges in black over a shaded clay surface. A single solid wedge has five faces and eight triangles. All six previews and Vertex, Edge and Face editing share the same geometry. Mixed-color panels use a nearest-filtered paint texture, so selecting a component keeps the same triangle layout. The wire overlay stays out of GLB files and triangle counts.
 
+## Circles and cylinders
+
+Press **V**. In free cursor mode, click the profile name above the hotbar. Pick a column from **2×2** through **5×5** and a row for a diamond, a flat-sided bevel or a point-up octagon. The large grid shows the actual cap triangles. Click a cell to cut or restore it along the entire length. The triangle count covers the full isolated stamp. Choose another profile or diameter to reset the cuts.
+
+**Q / E** scale each cell and the length step together. A 3×3 profile at 2 bits spans 6 bits. Length 1 makes a disk. Raise **L** up to 16 steps for a cylinder. **R** changes its axis. Aim at a matching cap to extend a pipe in the same group. Hold Shift to bypass cap alignment. Use Carve or right-click in flight to remove bits after placement. Check the merged triangles in **Clay + Wire**.
+
 ## Building and transforms
 
 Each block is **16 × 16 × 16 bits**. The brush starts at 16 bits. Press Q to reduce it or E to increase it through 1, 2, 4, 8 and 16 bits per edge. Movement scales with that edge length in flight and free cursor mode, including ascent and descent. Flight speed is independent of zoom. An 8-bit brush moves at half speed and a 1-bit brush moves at 1/16 speed. Place fills empty bits. Paint recolors occupied bits. Carve removes occupied bits. The brush targets the group under the crosshair or cursor. Use the top-left group menu to add a group, then place its first block on the ground or an existing surface. Rename groups in the menu and use the eye buttons to hide or show them.
@@ -84,7 +94,7 @@ After a mesh edit, select **1**, **9** or **0** and keep building on the edited 
 
 Each edit rebuilds the affected group's surface. Hidden neighbors are removed. On each plane, exterior loops and holes are extracted across colors, straight runs are simplified and the resulting polygons are triangulated. A flat rectangular region uses two triangles across any number of joined blocks. Degenerate contours that fail area validation use a rectangle fallback. The editor packs paint into a per-group texture with a one-pixel border around each tile. If an unusually large group exceeds the 4096 × 4096 texture budget, it keeps separate color faces to preserve the paint. Existing manually edited triangles stay intact. It does not guarantee a globally minimal mesh across boundaries or degenerate cases.
 
-- **.voxel** preserves edited surfaces, paint tiles, locks, wedge orientations, slope cuts, bit colors, groups, visibility, rotations, positions and pivots.
+- **.voxel** preserves edited surfaces, paint tiles, locks, wedge orientations, slope and cylinder cuts, bit colors, groups, visibility, rotations, positions and pivots.
 - **.glb** exports visible, nonempty groups as individual meshes with pivot origins. **Optimized model** uses the painted colors from any preview. It embeds a PNG with UVs for mixed-color panels and uses vertex colors where a texture is unnecessary. **Checker model** exports the same mesh with a repeating black-and-white texture. One block equals one glTF unit. Import with Blender's glTF importer. Use material preview or vertex colors to see the palette.
 - **.png** captures the viewport with transparency, without the grass, sky, grid, hotbar, crosshair or transform handles.
 
@@ -94,7 +104,7 @@ The file format supports up to 256 groups and 2 million occupied 2 × 2 × 2 cel
 
 ## Agent commands
 
-Press **/** or open **Project → Agent commands**. Choose **Load example** to try the [gate](examples/gate.json), or paste a JSON array. **Check** simulates the entire batch. **Run** or **Ctrl+Enter** applies it. **Ctrl+Z** undoes the batch. **T** switches from Checker to Shaded to reveal the colors. **Copy scene info** gives an agent the current group names, transforms, locks, live bit counts and bounds.
+Press **/** or open **Project → Agent commands**. Choose **Load example** to try the [gate](examples/gate.json), **Load pipe** for a hollow cylinder, or paste a JSON array. **Check** simulates the entire batch. **Run** or **Ctrl+Enter** applies it. **Ctrl+Z** undoes the batch. **T** switches from Checker to Shaded to reveal the colors. **Copy scene info** gives an agent the current group names, transforms, locks, live bit counts and bounds.
 
 ```json
 [
@@ -117,14 +127,29 @@ Use XYZ arrays with Y up and 16 bits per block. Geometry uses local integer coor
 | `group.anchor` | Local `at` in bits. Changes the pivot while preserving the geometry's world position. |
 | `group.move` | Absolute world `position` of the anchor in bits. |
 | `group.rotate` | Absolute XYZ Euler `rotation` in degrees about the anchor. For example, [0,45,0] sets a 45° Y rotation. |
-| `place` | `at` and `shape` (cube, wedge or corner_wedge). Optional `size` of 1, 2, 4, 8 or 16 bits, default 16. Optional `color` in #RRGGBB, default #e1dbd6. |
+| `place` | `at` and `shape` (cube, wedge, corner_wedge, circle or cylinder). Optional `size` of 1, 2, 4, 8 or 16 bits, default 1 for round shapes and 16 otherwise. Optional `color` in #RRGGBB, default #e1dbd6. |
 | `fill` | Same fields as place plus `count` in pieces along XYZ. For size 8, [4,1,2] covers 32 × 8 × 16 bits. |
 | `delete` | `at` and `extent` in bits. Clears that rectangular region. |
 | `paint` | `at`, `extent` in bits and `color`. Recolors occupied bits and preserves slope cuts. |
 
+### Round pieces
+
+Try the [copper pipe](examples/pipe.json) or [profile study](examples/cylinders.json). The pipe stacks three sections, each 6 bits wide and 8 bits tall. The 2×2-bit square opening runs through all three.
+
+```json
+[
+  {"op":"group.create","name":"Copper pipe","position":[32,0,0]},
+  {"op":"fill","shape":"cylinder","at":[0,0,0],"axis":"y","diameter":3,"profile":"octagon","size":2,"length":4,"omit":[[1,1]],"count":[1,3,1],"color":"#c57448"}
+]
+```
+
+- `diameter` is 2–5 cells, default 2. `profile` accepts `diamond`, `bevel` or `octagon` (default). `axis` defaults to `y`.
+- A `circle` is one cell deep. A `cylinder` accepts `length` in cells, default 1 and maximum 1,024 bits after scaling. Use `count` with `fill` to tile the final bounding box in XYZ.
+- `omit` skips zero-based cell pairs along the whole length. Read pairs as YZ for X, XZ for Y or XY for Z, starting at the minimum corner before rotation. Piece rotation turns the mask with the axis. Use `delete` for a cut of limited depth.
+
 Piece `rotation` uses 90° steps in X, Y, Z order, like the editor's X, R and Z keys. The default wedge slopes down toward +X. A Y turn of 90° changes downhill to +Z. The default corner wedge also slopes toward −Z. Cubes are symmetric. Commands place exact tiles at the supplied coordinates, independent of camera, support and hotbar stacking.
 
-Overlapping a live bit anywhere inside a placement box fails the batch. Explicit `"replace":true` overwrites that entire box, including the empty part of a wedge. Separate groups can overlap. On mesh-edited groups, bit operations affect the live voxel layer only. The edited surface and its restore point remain intact. Locked groups reject mutations. A batch allows 1–512 commands, 2,097,152 bit visits and 8,192 wedge tiles. Bit coordinates range from −64000 to 63999.
+Overlapping a live bit fails the batch. Explicit `"replace":true` overwrites the placement box, including the empty part of a wedge. Circles and cylinders only check and overwrite the bits they occupy. Omitted cells and empty corners stay untouched. Separate groups can overlap. On mesh-edited groups, bit operations affect the live voxel layer only. The edited surface and its restore point remain intact. Locked groups reject mutations. A batch allows 1–512 commands, 2,097,152 bit visits and 8,192 wedge, circle or cylinder tiles combined. Bit coordinates range from −64000 to 63999.
 
 ### Local MCP server
 

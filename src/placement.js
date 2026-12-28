@@ -1,6 +1,8 @@
 import { Vector3, Quaternion, Matrix4 } from 'three'
 import { pickedPaint } from './paint.js'
 import { liveBits } from './project.js'
+import { isCylinder, cylinderSpec } from './cylinder.js'
+import { sectionInsets } from './cross-section.js'
 import { planSlope } from './slope-placement.js'
 import {
   dimensions as rampDimensions,
@@ -15,6 +17,37 @@ const up = new Vector3(0, 1, 0)
 const epsilon = 1e-5
 const unitAxis = (n) => n.toArray().findIndex((x) => Math.abs(x) > 1 - 1e-10)
 
+// A cap's centre can be an ordinary solid bit. Find its clipped perimeter
+// so a second stamp lines up even when the pointer is off centre.
+function matchingCap(bits, cell, axis, params) {
+  const [width, , , profile] = params
+  const p = cell.slice()
+  const a = (axis + 1) % 3,
+    b = (axis + 2) % 3
+  for (let d = 0; d < width; d++)
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+    ]) {
+      p[a] = cell[a] + dx * d
+      p[b] = cell[b] + dy * d
+      const cut = cutAt(bits, ...p)
+      if (
+        isCylinder(cut) &&
+        cut[5] === axis &&
+        cut[3] === width &&
+        cut[6] === profile &&
+        cell.every((v, i) => i === axis || (v >= cut[i] && v < cut[i] + width))
+      )
+        return cut
+    }
+}
 // The visible terrain is the only valid non-model target. A grazing ray
 // toward the horizon cannot create a distant, apparently floating block.
 export function surfaceHit(
@@ -134,7 +167,9 @@ export function surfaceHit(
           }
         }
     if (!previous) return
-    axis = orientations[previous[5]].axis
+    axis = isCylinder(previous)
+      ? selectedPlane.projection
+      : orientations[previous[5]].axis
   }
   const color =
     support && !manual ? bitAt(supportBits, ...cell.toArray()) : undefined
@@ -184,8 +219,53 @@ export function surfaceHit(
     // A cube on a diagonal fills the selected cut cells in place.
     if (diagonal && !s.slope) target.sign = -sign
   }
+  let cylinder,
+    contactInset = 0
+  if (tool === 0 && s.cylinder) {
+    const { diameter, axis: along, profile, length } = s.round
+    cylinder = cylinderSpec(w, diameter, along, profile, length, s.round.omit)
+    const { dims, params } = cylinder
+    const cap =
+      axis === along &&
+      !fine &&
+      !separate &&
+      supportBits &&
+      !manual &&
+      !diagonal &&
+      matchingCap(supportBits, cell.toArray(), axis, params)
+    for (let i = 0; i < 3; i++) {
+      if (i === axis) {
+        const end = diagonal ? cell.getComponent(i) + (sign < 0 ? 1 : 0) : plane
+        base[i] = end - (sign < 0 ? dims[i] : 0)
+      } else {
+        const step = fine ? 1 : w
+        base[i] = cap
+          ? cap[i]
+          : Math.round((local.getComponent(i) - dims[i] / 2) / step) * step
+      }
+    }
+    if (along !== axis && cylinder.skip.size) {
+      const inset =
+        sectionInsets(s.round)[axis === cylinder.u ? 0 : 1][sign > 0 ? 0 : 1] *
+        w
+      contactInset = Math.floor(inset + epsilon)
+      base[axis] -= sign * contactInset
+    }
+    target.start = base.slice()
+    target.cylinder = cylinder
+    target.capSign =
+      along === axis
+        ? -sign
+        : raycaster.ray.direction
+              .clone()
+              .transformDirection(inverse)
+              .getComponent(along) > 0
+          ? -1
+          : 1
+  }
   let ramp
   if (tool === 0 && s.slope) {
+    if (isCylinder(previous)) return
     if (diagonal && empty) return
     const facing = orientations[s.direction ?? 0]
     const runs = facing.corner ? [facing, cornerRun(facing)] : [facing]
@@ -267,7 +347,7 @@ export function surfaceHit(
     face.sign = Math.sign(n.getComponent(projection))
   }
   const origin = ramp ? ramp.slice(0, 3) : base
-  const dimensions = ramp ? rampDimensions(ramp) : [w, w, w]
+  const dimensions = cylinder?.dims ?? (ramp ? rampDimensions(ramp) : [w, w, w])
   const center = origin.map((v, i) => v + dimensions[i] / 2)
   const position = new Vector3(...center).applyMatrix4(frame)
   const rotation = new Quaternion().setFromRotationMatrix(frame)
@@ -290,7 +370,8 @@ export function surfaceHit(
         (sum, d, i) => sum + (d * Math.abs(m[1 + 4 * i])) / 2,
         0,
       )
-    if (lowest < -epsilon) return
+    if (lowest + Math.max(0, sign * m[1 + 4 * axis]) * contactInset < -epsilon)
+      return
   }
   const point = diagonal
     ? local.toArray()
@@ -314,6 +395,7 @@ export function surfaceHit(
     first,
     newGroup,
     ramp,
+    cylinder,
     target,
     face,
   }

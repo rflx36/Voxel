@@ -2,8 +2,11 @@ import React, { useState } from 'react'
 import { Terminal, X, Play, Clipboard, Check } from 'lucide-react'
 import { describe, execute, example } from './commands.js'
 
-const sample =
-  '[\n  ' + example.map((c) => JSON.stringify(c)).join(',\n  ') + '\n]'
+import pipeExample from '../examples/pipe.json'
+const format = (commands) =>
+  '[\n  ' + commands.map((c) => JSON.stringify(c)).join(',\n  ') + '\n]'
+const sample = format(example),
+  pipe = format(pipeExample)
 export function CommandPanel({ s }) {
   const [draft, setDraft] = useState(s.commandDraft ?? '')
   const [status, report] = useState(null)
@@ -105,11 +108,18 @@ export function CommandPanel({ s }) {
         <details>
           <summary>Command reference</summary>
           <p>
-            <b>place · fill</b> — Set shape to cube, wedge or corner_wedge. Use
-            at [x,y,z] for the minimum corner, size 1, 2, 4, 8 or 16, rotation
-            [x,y,z] in 90° steps and optional color "#ffafc3". Fill also takes
-            count [x,y,z] in pieces. Set replace to true to overwrite occupied
-            boxes.
+            <b>place · fill</b> — Set shape to cube, wedge, corner_wedge, circle
+            or cylinder. Use at [x,y,z] for the minimum corner, size 1, 2, 4, 8
+            or 16, rotation [x,y,z] in 90° steps and optional color "#ffafc3".
+            Fill also takes count [x,y,z] in pieces. Set replace to true to
+            overwrite occupied boxes.
+          </p>
+          <p>
+            <b>circle · cylinder</b> — Diameter 2–5 in size steps (default 1
+            bit). Choose profile diamond, bevel or octagon and axis x, y or z.
+            Circle is one layer. Cylinder takes length in steps. To make a pipe,
+            use diameter 3 and omit [[1,1]]. Coordinates start at zero on the
+            YZ, XZ or XY grid respectively.
           </p>
           <p>
             <b>delete · paint</b> — Use at and extent [width,height,depth] in
@@ -133,10 +143,17 @@ export function CommandPanel({ s }) {
         <div className="cmdRow">
           <button
             onClick={() => edit(sample)}
-            disabled={!!draft.trim() && draft !== sample}
+            disabled={!!draft.trim() && draft !== sample && draft !== pipe}
             title="Start with an empty field to load the gate example"
           >
             Load example
+          </button>
+          <button
+            onClick={() => edit(pipe)}
+            disabled={!!draft.trim() && draft !== sample && draft !== pipe}
+            title="Load three stacked hollow cylinders"
+          >
+            Load pipe
           </button>
           <button
             className="cmdEnd"

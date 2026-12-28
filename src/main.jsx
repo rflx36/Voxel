@@ -39,6 +39,7 @@ import { View } from './view.js'
 import { bitCount, BLOCK } from './mesh.js'
 import { Cube, Sprite } from './icons.jsx'
 import { GroupLock, ComponentModes, EditPanel } from './mesh-ui.jsx'
+import { CylinderControls } from './cylinder-ui.jsx'
 import { CommandPanel } from './command-panel.jsx'
 import './style.css'
 import { load } from './project.js'
@@ -518,9 +519,13 @@ function Bar() {
         <EditPanel s={s} />
       ) : (
         <div className="settings panel row">
-          <strong>
-            {s.corner ? 'Corner' : s.slope ? 'Slope' : tools[s.tool]}
-          </strong>
+          {s.cylinder ? (
+            <CylinderControls s={s} />
+          ) : (
+            <strong>
+              {s.corner ? 'Corner' : s.slope ? 'Slope' : tools[s.tool]}
+            </strong>
+          )}
           {s.slope && (
             <>
               <SlopeTurns />
@@ -666,15 +671,15 @@ function Bar() {
         </div>
       )}
       <div className="bar panel">
-        {[...tools, 'Slope', 'Corner wedge'].map((name, i) => (
+        {[...tools, 'Slope', 'Corner wedge', 'Cylinder'].map((name, i) => (
           <React.Fragment key={name}>
             {i === 4 && <i />}
             <Button
-              tip={name + ' (' + ((i + 1) % 10) + ')'}
+              tip={name + ' (' + (i === 10 ? 'V' : (i + 1) % 10) + ')'}
               aria-pressed={!s.editor?.enabled && s.slot === i}
               onClick={() => s.setTool(i)}
             >
-              <small>{(i + 1) % 10}</small>
+              <small>{i === 10 ? 'V' : (i + 1) % 10}</small>
               <Sprite
                 index={i}
                 color={colorHex(s.color)}
@@ -698,6 +703,10 @@ function Help() {
     ['Zoom', 'Wheel'],
     ['Switch tools', '1 – 0'],
     ['Slope / corner wedge', '9 / 0'],
+    ['Cylinder / cycle axis', 'V / R'],
+    ['Cylinder profile', 'P'],
+    ['Cylinder diameter', ', / .'],
+    ['Cylinder length', "; / '"],
     ['Delete selected faces', 'Delete'],
     ['Exit mesh edit', 'Esc'],
     ['Turn about X / Y / Z', 'X / R / Z'],
@@ -772,6 +781,12 @@ function Help() {
           merging. Hold Shift to place separately. In flight, Shift also lowers
           you. Add Space to hold your height. J descends without changing
           placement.
+        </p>
+        <p>
+          Press V for cylinders. Open the profile above the hotbar to choose a
+          2–5 cell diameter and cut out cells. Q and E scale the whole stamp.
+          Stack on a matching cap to extend it. Hold Shift to bypass centering.
+          Carve removes individual bits after placement.
         </p>
         <p>
           Each block holds 16 × 16 × 16 bits. Q halves brush size and movement

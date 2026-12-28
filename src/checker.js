@@ -55,7 +55,7 @@ export function mapBrush(cube, size, parity = 0) {
       p.push((position.getComponent(i, j) + 0.5) * size)
       n.push(normal.getComponent(i, j))
     }
-    const axis = n.findIndex((v) => v !== 0)
+    const axis = n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs)))
     checkerUV(p, axis, n[axis], coords)
     coords[2 * i] += parity / 2
   }

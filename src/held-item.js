@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { sectionMesh } from './cross-section.js'
 import { wedge, orientations } from './ramp.js'
 import { CHECKER, checker, mapBrush } from './checker.js'
 
@@ -227,10 +228,27 @@ export class HeldItem {
     this.tools.forEach((m, i) => (m.visible = i === index))
     this.rest.visible = index === 0
     this.shaft.visible = index !== 0
-    this.block.geometry = s.slope ? this.wedges[s.direction] : this.box
+    if (s.cylinder) {
+      const { diameter, profile, length, axis } = s.round
+      const id = [diameter, profile, length, axis, ...s.round.omit].join()
+      if (id !== this.roundId) {
+        this.roundGeometry?.dispose()
+        const geo = sectionMesh(s.round)
+        const scale = 1 / Math.max(diameter, length)
+        geo.scale(scale, scale, scale)
+        this.roundId = id
+        this.roundGeometry = geo
+      }
+      this.block.geometry = this.roundGeometry
+    } else this.block.geometry = s.slope ? this.wedges[s.direction] : this.box
     if (s.mode === CHECKER) {
       this.block.material = this.checked
-      mapBrush(this.block.geometry, s.size)
+      mapBrush(
+        this.block.geometry,
+        s.cylinder
+          ? s.size * Math.max(s.round.diameter, s.round.length)
+          : s.size,
+      )
     } else {
       this.block.material = this.solid
       this.solid.color.setHex(s.color)

@@ -123,7 +123,7 @@ export class FaceGrid extends Mesh {
     this.renderOrder = 10
   }
 
-  show({ face, base, w }) {
+  show({ face, base, w, cylinder }) {
     const { axis, sign, plane, cell, bits, frame } = face
     const u = (axis + 1) % 3,
       v = (axis + 2) % 3
@@ -180,8 +180,10 @@ export class FaceGrid extends Mesh {
     )
     this.matrix.multiplyMatrices(frame, local)
     this.matrixWorldNeedsUpdate = true
-    uniforms.center.value.set(base[u] + w / 2 - x, base[v] + w / 2 - y)
-    uniforms.halfSize.value = w / 2
+    const du = cylinder?.dims[u] ?? w,
+      dv = cylinder?.dims[v] ?? w
+    uniforms.center.value.set(base[u] + du / 2 - x, base[v] + dv / 2 - y)
+    uniforms.halfSize.value = Math.max(du, dv) / 2
     this.visible = true
   }
 }

@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { batchSchema, inspectSchema, example } from './src/commands.js'
 import { project } from './agent-project.js'
+import pipeExample from './examples/pipe.json' with { type: 'json' }
 
 const scene = project(process.argv[2])
 const server = new McpServer({ name: 'voxel-studio', version: '1.0.0' })
@@ -33,19 +34,22 @@ tool(
   {},
   () => ({
     coordinates:
-      '16 bits per block. XYZ, Y up. at is the local minimum corner. size defaults to 16. fill count is in pieces. delete and paint use bit extents.',
+      '16 bits per block. XYZ, Y up. at is the local minimum corner. size defaults to 16 for cubes and wedges, 1 for circles and cylinders. fill count is in pieces. delete and paint use bit extents.',
     rotation:
       'Piece angles are 90-degree steps applied in X, Y, Z order like keys X, R, Z. Default wedge descends toward +X. Y 90 turns downhill to +Z. Corner also slopes toward -Z at zero rotation.',
     groups:
       'group.create selects the new group. Other edits target active unless group is provided. group.anchor takes a local pivot preserving world geometry. group.move sets its world position in bits. group.rotate sets absolute XYZ Euler degrees.',
     workflow:
-      'Inspect first. Send commands with dryRun:true, then repeat with dryRun:false and expectedRevision from the check. Overlapping boxes require replace:true which clears even the empty part of a wedge. Locked groups cannot be changed. Edits on groups with an edited mesh affect the live voxel layer only.',
+      'Inspect first. Send commands with dryRun:true, then repeat with dryRun:false and expectedRevision from the check. Overlaps require replace:true. Wedges clear their entire box. Round shapes overwrite occupied cells in their footprint only. Locked groups cannot be changed. Edits on groups with an edited mesh affect the live voxel layer only.',
+    cylinders:
+      'Use shape circle for a single layer or cylinder for length in steps. Diameter 2–5 steps, size 1/2/4/8/16 bits, axis x/y/z, profile diamond/bevel/octagon. Defaults are diameter 2, size 1, length 1, Y, octagon. Omit zero-based [u,v] cells along the full length before rotation (YZ for X, XZ for Y, XY for Z). Omitted cells stay untouched.',
+    pipeExample,
     example,
   }),
 )
 tool(
   'voxel_inspect',
-  'Read the configured project, revision, groups and transforms. Optional points sample local bits in one group. Only clipped bits carry wedge metadata.',
+  'Read the configured project, revision, groups and transforms. Optional points sample local bits in one group. Only clipped bits carry wedge or cylinder metadata.',
   inspectSchema,
   (query) => scene.inspect(query),
 )

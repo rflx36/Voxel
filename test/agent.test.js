@@ -33,7 +33,7 @@ test('real MCP client lists the tools, checks a batch and edits only the configu
     if (r.isError) throw Error(r.content[0].text)
     return r.structuredContent
   }
-  const { example: commands } = await call('voxel_help')
+  const { example: commands, pipeExample } = await call('voxel_help')
   const before = await call('voxel_inspect')
   const check = await call('voxel_run', { commands, dryRun: true })
   assert.equal(check.revision, before.revision)
@@ -77,4 +77,16 @@ test('real MCP client lists the tools, checks a batch and edits only the configu
     load(readFileSync(path, 'utf8')).groups[1].position,
     [4, 8, 16],
   )
+  await call('voxel_run', { commands: pipeExample })
+  const pipe = await call('voxel_inspect', {
+    points: [
+      [1, 0, 0],
+      [2, 0, 2],
+      [1, 23, 0],
+    ],
+  })
+  assert.equal(pipe.samples[0].shape, 'cylinder')
+  assert.equal(pipe.samples[0].profile, 'octagon')
+  assert.equal(pipe.samples[1].color, null)
+  assert.equal(pipe.samples[2].diameterBits, 6)
 })

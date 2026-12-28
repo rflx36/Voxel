@@ -1,0 +1,120 @@
+// Cylinder cuts are seven integers: min XYZ, diameter and length in bits,
+// extrusion axis and profile index. The cross section stays fixed along the axis.
+export const profiles = ['diamond', 'bevel', 'octagon']
+export const isCylinder = (r) => r?.length === 7
+export const cylinderSize = (r) => {
+  const extent = [r[3], r[3], r[3]]
+  extent[r[5]] = r[4]
+  return extent
+}
+export const crossAxes = [
+  [1, 2],
+  [0, 2],
+  [0, 1],
+]
+export function cylinderSpec(size, diameter, axis, profile, length, omit = []) {
+  const params = [size * diameter, size * length, axis, profile]
+  const dims = cylinderSize([0, 0, 0, ...params])
+  const skip = new Set(omit.map(([u, v]) => u * diameter + v))
+  const [u, v] = crossAxes[axis]
+  return { params, dims, skip, diameter, size, u, v }
+}
+// Quarter turns follow the editor's X, R, Z convention. Rotate the cut mask
+// as well as the axis, including turns about the cylinder's own centre.
+export function orientSection(axis, diameter, omit = [], rotation = []) {
+  for (const [around, angle] of rotation.entries()) {
+    const turns = (((angle / 90) % 4) + 4) % 4
+    for (let k = 0; k < turns; k++) {
+      const next = (a) => (a === around ? a : 3 - around - a)
+      const target = next(axis)
+      omit = omit.map((pair) => {
+        const result = []
+        crossAxes[axis].forEach((a, i) => {
+          const positive =
+            a === around || (a === (around + 1) % 3) !== (around === 1)
+          result[crossAxes[target].indexOf(next(a))] = positive
+            ? pair[i]
+            : diameter - 1 - pair[i]
+        })
+        return result
+      })
+      axis = target
+    }
+  }
+  return { axis, omit }
+}
+export function validCylinder(r) {
+  const [, , , width, height, axis, profile] = r
+  return (
+    axis >= 0 &&
+    axis < 3 &&
+    profile >= 0 &&
+    profile < profiles.length &&
+    height >= 1 &&
+    height <= 1024 &&
+    [1, 2, 4, 8, 16].some((size) => [2, 3, 4, 5].includes(width / size))
+  )
+}
+// Points ordered around the cap. Preserve the grid-aligned chamfers at 3 and 4.
+export function profilePoints(width, profile) {
+  const h = width / 2
+  const flat =
+    h - width * (width % 3 === 0 ? 1 / 3 : width % 5 === 0 ? 0.3 : 0.25)
+  const quarter =
+    profile === 0
+      ? [[h, 0]]
+      : profile === 1
+        ? [
+            [h, flat],
+            [flat, h],
+          ]
+        : [
+            [h, 0],
+            [h * Math.SQRT1_2, h * Math.SQRT1_2],
+          ]
+  const points = []
+  for (let n = 0; n < 4; n++) {
+    for (const [x, y] of quarter) points.push([h + x, h + y])
+    for (let p of quarter) [p[0], p[1]] = [-p[1], p[0]]
+  }
+  return points
+}
+export function cylinderPlanes(r) {
+  const w = r[3],
+    axis = r[5],
+    a = (axis + 1) % 3,
+    b = (axis + 2) % 3
+  const points = profilePoints(w, r[6]),
+    planes = []
+  for (let i = 0; i < points.length; i++) {
+    const [x, y] = points[i],
+      [s, t] = points[(i + 1) % points.length]
+    // The grid already supplies the four axis-aligned sides of a bevel.
+    if (Math.abs(x - s) < 1e-9 || Math.abs(y - t) < 1e-9) continue
+    const length = Math.hypot(s - x, t - y),
+      normal = [0, 0, 0]
+    normal[a] = (t - y) / length
+    normal[b] = (x - s) / length
+    const offset = normal[a] * (x + r[a]) + normal[b] * (y + r[b])
+    const projection = Math.abs(normal[a]) >= Math.abs(normal[b]) - 1e-9 ? a : b
+    const drive = projection === a ? b : a
+    planes.push({
+      normal,
+      length: 1,
+      projection,
+      drive,
+      run: drive,
+      way: Math.sign(normal[drive]),
+      u: (projection + 1) % 3,
+      v: (projection + 2) % 3,
+      intercept: offset / normal[projection],
+      shear: -normal[drive] / normal[projection],
+      distance: (x, y, z) =>
+        offset - normal[0] * x - normal[1] * y - normal[2] * z,
+      low: Math.min(0, normal[a]) + Math.min(0, normal[b]) + 1e-9,
+      high: Math.max(0, normal[a]) + Math.max(0, normal[b]) - 1e-9,
+      density: r[6] === 2 ? 8 : 1,
+    })
+  }
+  return planes
+}

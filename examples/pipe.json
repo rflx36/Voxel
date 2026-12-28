@@ -1,0 +1,4 @@
+[
+  {"op":"group.create","name":"Copper pipe","position":[32,0,0]},
+  {"op":"fill","shape":"cylinder","at":[0,0,0],"axis":"y","diameter":3,"profile":"octagon","size":2,"length":4,"omit":[[1,1]],"count":[1,3,1],"color":"#c57448"}
+]

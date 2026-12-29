@@ -16,7 +16,8 @@ import { execute } from '../src/commands.js'
 import { geometry, bitCount, bitAt, cutAt } from '../src/mesh.js'
 import { fillCorner, fillRegion, fillError } from '../src/fill.js'
 import { rotateWedge } from '../src/ramp.js'
-import { pickShape } from '../src/pick-shape.js'
+import { cylinderSpec } from '../src/cylinder.js'
+import { pickShape, rotateCell } from '../src/pick-shape.js'
 import { surfaceHit } from '../src/placement.js'
 
 function editor(doc = blank()) {
@@ -251,25 +252,11 @@ test('a centered preview reaches the real wedge orientation on all three axes, t
   held.resize(1280, 720)
   const preview = held.rotationPreview
   assert.deepEqual(preview.position.toArray(), [640, 360, 0])
-  function vertices(geo, turn) {
-    const p = geo.attributes.position,
-      points = new Set()
-    for (let i = 0; i < p.count; i++) {
-      const v = new Vector3().fromBufferAttribute(p, i)
-      if (turn) v.applyQuaternion(turn)
-      points.add(
-        v
-          .toArray()
-          .map((x) => Math.round(x * 2))
-          .join(),
-      )
-    }
-    return points
-  }
   for (let id = 0; id < held.wedges.length; id++)
     for (const axis of [0, 1, 2]) {
       const next = rotateWedge(id, axis)
-      preview.turn(id, next, axis, 0)
+      preview.reset()
+      preview.turn(held.wedges[id], held.wedges[next], axis, 0)
       assert.equal(preview.model.material.opacity, 0)
       preview.update(117.5)
       assert.equal(preview.model.material.opacity, 1)
@@ -278,8 +265,8 @@ test('a centered preview reaches the real wedge orientation on all three axes, t
       )
       preview.update(250)
       assert.deepEqual(
-        vertices(preview.model.geometry, preview.model.quaternion),
-        vertices(held.wedges[next]),
+        meshPoints(preview.model.geometry, preview.model.quaternion),
+        meshPoints(held.wedges[next]),
       )
       assert.ok(
         preview.model.material.opacity > 0 &&
@@ -289,17 +276,128 @@ test('a centered preview reaches the real wedge orientation on all three axes, t
       assert.equal(preview.visible, false)
       assert.equal(preview.model.material.opacity, 0)
     }
-  preview.turn(0, 1, 1, 0)
+  preview.reset()
+  preview.turn(held.wedges[0], held.wedges[1], 1, 0)
   preview.update(90)
   const start = preview.model.quaternion.clone()
-  preview.turn(1, rotateWedge(1, 0), 0, 90)
+  preview.turn(held.wedges[1], held.wedges[rotateWedge(1, 0)], 0, 90)
   assert.ok(preview.model.quaternion.equals(start))
   assert.equal(preview.model.material.opacity, 1)
   preview.update(330)
   assert.deepEqual(
-    vertices(preview.model.geometry, preview.model.quaternion),
-    vertices(held.wedges[rotateWedge(1, 0)]),
+    meshPoints(preview.model.geometry, preview.model.quaternion),
+    meshPoints(held.wedges[rotateWedge(1, 0)]),
   )
+})
+
+function meshPoints(mesh, turn) {
+  const points = new Set(),
+    p = mesh.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const v = new Vector3().fromBufferAttribute(p, i)
+    if (turn) v.applyQuaternion(turn)
+    points.add(
+      v
+        .toArray()
+        .map((x) => Math.round(x * 1e5))
+        .join(),
+    )
+  }
+  return points
+}
+
+test('the hand follows the center turn on cubes, wedges, corners and clipped copies, including rapid input', () => {
+  for (const tool of [0, 8, 9, 'copy'])
+    for (const axis of [0, 1, 2]) {
+      const s = pipeEditor(),
+        held = new HeldItem()
+      held.resize(1280, 720)
+      s.view = { held, sync() {} }
+      s.fly = true
+      s.setSize(1)
+      if (tool === 'copy') s.copyShape({ index: 0, cell: [1, 1, 0] })
+      else s.setTool(tool)
+      const before = save(s.doc)
+      const tick = (t) => held.update(s, t, 0, false)
+      tick(0)
+      const grip = held.block.quaternion.clone()
+      s.turnBrush(axis, 0)
+      tick(0)
+      assert.ok(held.block.quaternion.equals(grip))
+      tick(117.5)
+      const preview = held.rotationPreview
+      const mid = held.block.quaternion.clone()
+      assert.ok(Math.abs(grip.angleTo(mid) - Math.PI / 4) < 1e-6)
+      assert.ok(mid.equals(grip.clone().multiply(preview.model.quaternion)))
+      assert.equal(held.block.geometry, preview.model.geometry)
+      s.turnBrush((axis + 1) % 3, 117.5)
+      tick(117.5)
+      assert.ok(held.block.quaternion.equals(mid))
+      tick(417.5)
+      assert.equal(preview.visible, false)
+      const rotation = grip.clone().invert().multiply(held.block.quaternion)
+      assert.deepEqual(
+        meshPoints(held.block.geometry, rotation),
+        meshPoints(held.brushGeometry(s)),
+      )
+      assert.equal(save(s.doc), before)
+      assert.equal(s.history.length, 0)
+      s.setTool(2)
+      tick(420)
+      assert.equal(preview.target, null)
+      assert.ok(held.block.quaternion.equals(grip))
+    }
+})
+
+test('turning a sparse pipe copy updates immediate placement, carve, and editable save in all axes', () => {
+  for (const axis of [0, 1, 2]) {
+    const s = pipeEditor()
+    s.setSize(2)
+    s.copyShape({ index: 0, cell: [1, 1, 0] })
+    const original = s.fragment
+    s.turnBrush(axis)
+    const dest = { index: 0, base: [-6, 4, 10] }
+    const before = bitCount(s.current.bits)
+    assert.ok(s.edit(dest, 0, false))
+    const stored = load(save(s.doc)).groups[0].bits
+    assert.equal(bitCount(stored), before + 6)
+    for (let i = 0; i < 8; i++) {
+      const p = dest.base.map((v, a) => v + ((i >> a) & 1))
+      if (bitAt(stored, ...p) == null) continue
+      assert.equal(bitAt(stored, ...p), s.color)
+      const pasted = pickShape(stored, p, 2)
+      assert.deepEqual(pasted.bits, s.fragment.bits)
+      break
+    }
+    assert.ok(s.edit(dest, 1, false))
+    assert.equal(bitCount(s.current.bits), before)
+    for (let i = 0; i < 3; i++) s.turnBrush(axis)
+    assert.deepEqual(s.fragment.bits, original.bits)
+    clearTimeout(s.saveTimer)
+  }
+})
+
+test('quarter turns preserve carved pipe strips and extended corner planes', () => {
+  const p = [0, 0, 0]
+  const cylinder = cylinderSpec(1, 8, 2, 3, 4, [], 1)
+  const cube = brush(new Map(), p, 8, 1, 'Place')
+  const carved = brush(cube, p, 1, 0, 'Carve', null, {
+    cylinder,
+    extent: cylinder.dims,
+  })
+  const corner = brush(new Map(), p, 2, 1, 'Place', [0, 0, 0, 2, 5, 24, 7, 4])
+  for (const bits of [carved, corner]) {
+    const original = pickShape(bits, [0, 0, 3], 4)
+    for (const axis of [0, 1, 2]) {
+      let copy = original
+      for (let i = 0; i < 4; i++) {
+        copy = rotateCell(copy, 4, axis)
+        const doc = { name: 'Turns', groups: [group('Rotated', copy.bits)] }
+        assert.deepEqual(load(save(doc)).groups[0].bits, copy.bits)
+      }
+      assert.deepEqual(copy.bits, original.bits)
+    }
+  }
 })
 
 test('focus switches keep the first camera bookmark, Home deliberately frames all', () => {

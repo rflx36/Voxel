@@ -2,13 +2,13 @@ import * as T from 'three'
 
 const smooth = (x) => T.MathUtils.smoothstep(x, 0, 1)
 
-// Reuse the actual held wedge and the HUD lights. The model turns in the
+// Reuse the actual held geometry and the HUD lights. The model turns in the
 // target group's local axes before the camera orientation is applied.
 export class RotationPreview extends T.Group {
-  constructor(wedges) {
+  constructor(box) {
     super()
     this.visible = false
-    this.wedges = wedges
+    this.box = box
     this.from = new T.Quaternion()
     this.to = new T.Quaternion()
     this.back = new T.Mesh(
@@ -22,7 +22,7 @@ export class RotationPreview extends T.Group {
     this.back.position.z = -1
     this.pivot = new T.Group()
     this.model = new T.Mesh(
-      wedges[0],
+      box,
       new T.MeshLambertMaterial({
         color: 0xffebda,
         transparent: true,
@@ -32,7 +32,7 @@ export class RotationPreview extends T.Group {
       }),
     )
     this.edges = new T.LineSegments(
-      new T.EdgesGeometry(wedges[0]),
+      new T.EdgesGeometry(box),
       new T.LineBasicMaterial({
         color: 0x211c29,
         transparent: true,
@@ -48,23 +48,32 @@ export class RotationPreview extends T.Group {
 
   turn(before, after, axis, now = performance.now()) {
     this.update(now)
-    if (!this.visible || this.direction !== before) {
-      this.model.geometry = this.wedges[before]
+    if (this.target !== before) {
+      this.model.geometry = before
       this.edges.geometry.dispose()
       this.edges.geometry = new T.EdgesGeometry(this.model.geometry)
       this.to.identity()
       this.model.quaternion.identity()
       this.model.material.opacity = 0
     }
-    this.direction = after
+    this.target = after
     this.visible = true
     this.start = now
     this.alpha = this.model.material.opacity
     this.from.copy(this.model.quaternion)
     const angle = axis === 1 ? -Math.PI / 2 : Math.PI / 2
     const normal = new T.Vector3().setComponent(axis, 1)
-    this.to.premultiply(new T.Quaternion().setFromAxisAngle(normal, angle))
+    this.to
+      .premultiply(new T.Quaternion().setFromAxisAngle(normal, angle))
+      .normalize()
     this.update(now)
+  }
+
+  reset() {
+    this.visible = false
+    this.target = null
+    this.model.geometry = this.box
+    this.model.quaternion.identity()
   }
 
   update(now) {

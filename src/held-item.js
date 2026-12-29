@@ -157,7 +157,7 @@ export class HeldItem {
   checked = new T.MeshLambertMaterial({ map: checker })
   box = cube.clone()
   wedges = orientations.map((_, id) => wedge(id))
-  rotationPreview = new RotationPreview(this.wedges)
+  rotationPreview = new RotationPreview(this.box)
   block = new T.Mesh(this.box, this.solid)
   rest = palm()
   fist = grip()
@@ -187,6 +187,7 @@ export class HeldItem {
     this.paint.scale.set(5.36, 2.34, 2.93)
     this.tools[2].add(this.paint)
     this.block.rotation.set(0.37, -0.58, 0)
+    this.gripRotation = this.block.quaternion.clone()
   }
   resize(width, height) {
     this.width = width
@@ -210,14 +211,30 @@ export class HeldItem {
     if (tool < 4)
       this.action = { tool, start: now, duration: tool === 1 ? 350 : 265 }
   }
+  brushGeometry(s) {
+    return s.fragment?.mesh ?? (s.slope ? this.wedges[s.direction] : this.box)
+  }
   update(s, now, dt, moving) {
+    // Keep the hand and center preview on the same animation clock. Retain
+    // the turned mesh after fade-out so checker UVs don't jump at rest.
+    const preview = this.rotationPreview
+    const brush = this.brushGeometry(s)
+    const turning = preview.update(now)
+    if (preview.target && (preview.target !== brush || !s.canTurn))
+      preview.reset()
+    const model = preview.target ? preview.model : null
+    const fragment = s.fragment?.mesh && (model?.geometry ?? brush)
+    if (this.fragment !== fragment) {
+      this.fragment?.dispose()
+      this.fragment = fragment
+    }
     if (!s.fly || s.hideItem) {
       this.action = null
       this.hand.visible = false
       this.bob = 0
-      return false
+      return turning
     }
-    const animating = !!this.action
+    const animating = turning || !!this.action
     let t = 0
     if (this.action) {
       t = T.MathUtils.clamp(
@@ -236,12 +253,9 @@ export class HeldItem {
     this.tools.forEach((m, i) => (m.visible = i === index))
     this.rest.visible = index === 0
     this.shaft.visible = index !== 0
-    if (this.fragment !== s.fragment?.mesh) {
-      this.fragment?.dispose()
-      this.fragment = s.fragment?.mesh
-    }
-    if (this.fragment) this.block.geometry = this.fragment
-    else if (s.cylinder) {
+    this.block.quaternion.copy(this.gripRotation)
+    if (model) this.block.quaternion.multiply(model.quaternion)
+    if (s.cylinder) {
       const round = resolvedRound(s.round, s.size)
       const { diameter, profile, length, axis } = round
       const id = [
@@ -262,7 +276,7 @@ export class HeldItem {
         this.roundGeometry = geo
       }
       this.block.geometry = this.roundGeometry
-    } else this.block.geometry = s.slope ? this.wedges[s.direction] : this.box
+    } else this.block.geometry = model?.geometry ?? brush
     if (s.mode === CHECKER) {
       this.block.material = this.checked
       mapBrush(

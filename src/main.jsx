@@ -541,19 +541,28 @@ function ColorPicker() {
     </Menu>
   )
 }
-function SlopeTurns() {
+function BrushTurns() {
+  const name = s.fragment
+    ? 'copied cell'
+    : s.corner
+      ? 'corner wedge'
+      : s.slope
+        ? 'slope'
+        : 'cube'
   const { axis, sign, run, way } = orientations[s.direction]
   const label = (i, dir) => (dir > 0 ? '+' : '−') + 'XYZ'[i]
   return (
     <div className="slopeTurns">
-      <span title="Stack direction / downhill direction">
-        {label(axis, sign)} / {label(run, way)}
-      </span>
+      {s.slope && (
+        <span title="Stack direction / downhill direction">
+          {label(axis, sign)} / {label(run, way)}
+        </span>
+      )}
       {['X', 'R', 'Z'].map((key, i) => (
         <Button
           key={key}
-          tip={'Turn slope around ' + 'XYZ'[i] + ' by 90° (' + key + ')'}
-          onClick={() => s.turnSlope(i)}
+          tip={'Turn ' + name + ' around ' + 'XYZ'[i] + ' by 90° (' + key + ')'}
+          onClick={() => s.turnBrush(i)}
         >
           <RotateCcw />
           {key}
@@ -589,17 +598,14 @@ function Bar() {
                     : tools[s.tool]}
             </strong>
           )}
+          {s.canTurn && <BrushTurns />}
           {s.slope && !s.sampling && (
-            <>
-              <SlopeTurns />
-              <span
-                className={'wedgeHint' + (s.separateSlope ? ' active' : '')}
-                title="Hold Shift to place separately. In flight, add Space to stay at the same height."
-              >
-                <kbd>Shift</kbd>{' '}
-                {s.separateSlope ? 'Separate' : 'Keep separate'}
-              </span>
-            </>
+            <span
+              className={'wedgeHint' + (s.separateSlope ? ' active' : '')}
+              title="Hold Shift to place separately. In flight, add Space to stay at the same height."
+            >
+              <kbd>Shift</kbd> {s.separateSlope ? 'Separate' : 'Keep separate'}
+            </span>
           )}
           {s.fly && !s.fill && !s.sampling && s.tool < 2 && (
             <span className={'snapHint' + (s.precision ? ' active' : '')}>
@@ -853,14 +859,14 @@ function Help() {
           ))}
         </div>
         <p>
-          Select Slope with 9 or Corner wedge with 0. X, R and Z turn it 90°
-          around the group's X, Y and Z axes. The two directions show how it
-          grows and which way it slopes. Cubes stay intact. Wedges merge only
-          when the type and rotation match. Aim high to raise the incline or low
-          to extend the front. The rainbow traces the incoming face before
-          merging. Hold Shift to place separately. In flight, Shift also lowers
-          you. Add Space to hold your height. J descends without changing
-          placement.
+          X, R and Z turn the held cube, copied cell, slope (9) or corner wedge
+          (0) by 90° around the group's X, Y and Z axes. A cube keeps the same
+          shape. For wedges the two directions show how the wedge grows and
+          which way it slopes. Cubes stay intact. Wedges merge only when the
+          type and rotation match. Aim high to raise the incline or low to
+          extend the front. The rainbow traces the incoming face before merging.
+          Hold Shift to place separately. In flight, Shift also lowers you. Add
+          Space to hold your height. J descends without changing placement.
         </p>
         <p>
           Middle-click to copy the shape inside one brush-sized cell. At 1 bit,

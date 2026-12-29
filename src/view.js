@@ -231,12 +231,6 @@ export class View {
       if (this.keys.size) this.move(dt)
       this.repeatEdit(now)
       if (this.held.update(s, now, dt, this.keys.size > 0)) this.dirty = true
-      const preview = this.held.rotationPreview
-      if (preview.update(now)) {
-        if (!s.slope || s.direction !== preview.direction || s.editor.enabled)
-          preview.visible = false
-        this.dirty = true
-      }
       const cycling = this.cursor.visible && outline.animate(now)
       if (this.dirty) this.draw()
       else if (cycling) {
@@ -1139,10 +1133,10 @@ export class View {
             ),
           })
       }
-      if (s.slope && !s.editor.enabled) {
-        if (k === 'KeyR') s.turnSlope(1)
-        if (k === 'KeyX') s.turnSlope(0)
-        if (k === 'KeyZ') s.turnSlope(2)
+      if (s.canTurn) {
+        if (k === 'KeyR') s.turnBrush(1)
+        if (k === 'KeyX') s.turnBrush(0)
+        if (k === 'KeyZ') s.turnBrush(2)
       }
       if (k === 'Tab') this.fly(!s.fly)
       if (k === 'KeyF') {

@@ -1,4 +1,4 @@
-import { pickShape, sampleCell } from './pick-shape.js'
+import { pickShape, rotateCell, sampleCell } from './pick-shape.js'
 import { fillRegion, fillError } from './fill.js'
 import { maxThickness, resolvedRound } from './cylinder.js'
 import { sectionBits } from './cross-section.js'
@@ -249,11 +249,23 @@ export class Studio {
     }
     this.change({ ...this.doc, groups })
   }
-  turnSlope(axis = 1) {
-    const before = this.direction
-    this.direction = rotateWedge(before, axis)
-    if (this.slope)
-      this.view?.held?.rotationPreview.turn(before, this.direction, axis)
+  get canTurn() {
+    return (
+      this.tool === 0 &&
+      !this.fill &&
+      !this.cylinder &&
+      !this.sampling &&
+      !this.editor?.enabled
+    )
+  }
+  turnBrush(axis = 1, now = performance.now()) {
+    if (!this.canTurn) return
+    const held = this.view?.held
+    const before = held?.brushGeometry(this)
+    if (this.slope) this.direction = rotateWedge(this.direction, axis)
+    else if (this.fragment)
+      this.fragment = rotateCell(this.fragment, this.size, axis)
+    held?.rotationPreview.turn(before, held.brushGeometry(this), axis, now)
     this.refresh()
   }
   fitWall() {

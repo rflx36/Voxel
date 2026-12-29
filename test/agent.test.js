@@ -33,7 +33,11 @@ test('real MCP client lists the tools, checks a batch and edits only the configu
     if (r.isError) throw Error(r.content[0].text)
     return r.structuredContent
   }
-  const { example: commands, pipeExample } = await call('voxel_help')
+  const {
+    example: commands,
+    pipeExample,
+    casterExample,
+  } = await call('voxel_help')
   const before = await call('voxel_inspect')
   const check = await call('voxel_run', { commands, dryRun: true })
   assert.equal(check.revision, before.revision)
@@ -92,4 +96,12 @@ test('real MCP client lists the tools, checks a batch and edits only the configu
   assert.equal(pipe.samples[0].innerDiameterBits, 4)
   assert.equal(pipe.samples[1].color, null)
   assert.equal(pipe.samples[2].diameterBits, 6)
+  await call('voxel_run', { commands: casterExample })
+  const assembly = await call('voxel_inspect')
+  const wheel = assembly.groups.find((g) => g.name === 'Wheel')
+  assert.equal(assembly.groups[wheel.parent].name, 'Fork')
+  const detach = [{ op: 'group.parent', group: 'Wheel', parent: null }]
+  const detached = await call('voxel_run', { commands: detach, dryRun: true })
+  assert.equal(detached.groups[wheel.index].parent, null)
+  assert.equal((await call('voxel_inspect')).revision, assembly.revision)
 })

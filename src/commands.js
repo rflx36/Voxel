@@ -8,10 +8,18 @@ import {
   orientSection,
 } from './cylinder.js'
 import { z } from 'zod'
-import { group, anchor, liveBits, groupCells, brush } from './project.js'
+import { group, liveBits, groupCells, brush } from './project.js'
 import { bitAt, bitCount, cutAt, BLOCK, unpack, EMPTY } from './mesh.js'
 import { hasSection } from './cross-section.js'
 import { cornerOffset, rotateWedge } from './ramp.js'
+
+import {
+  hierarchy,
+  reparent,
+  removeGroup,
+  setPivot,
+  worldPose,
+} from './hierarchy.js'
 
 const vector = z.array(z.number().min(-1000000).max(1000000)).length(3)
 const at = z
@@ -112,8 +120,27 @@ export const commandSchema = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('group.create'),
     name,
-    position: vector.optional(),
+    parent: ref.optional(),
+    position: vector
+      .optional()
+      .describe(
+        'Position in bits relative to the parent pivot, or world at root.',
+      ),
   }),
+  z.strictObject({
+    op: z.literal('group.parent'),
+    ...target,
+    parent: ref
+      .nullable()
+      .describe('New parent, or null to detach to the scene root.'),
+    keepWorld: z
+      .boolean()
+      .optional()
+      .describe(
+        'Keep world pose by default. Use false to keep local coordinates.',
+      ),
+  }),
+  z.strictObject({ op: z.literal('group.detach'), ...target }),
   z.strictObject({ op: z.literal('group.select'), group: ref }),
   z.strictObject({ op: z.literal('group.delete'), group: ref }),
   z.strictObject({
@@ -124,13 +151,15 @@ export const commandSchema = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('group.move'),
     ...target,
-    position: vector.describe('Absolute world position of the anchor in bits.'),
+    position: vector.describe(
+      'Anchor position in bits relative to the parent pivot, or world at root.',
+    ),
   }),
   z.strictObject({
     op: z.literal('group.rotate'),
     ...target,
     rotation: vector.describe(
-      'Absolute XYZ Euler angles in degrees around the anchor.',
+      'XYZ Euler degrees relative to the parent, or world at root.',
     ),
   }),
   z.strictObject({ op: z.literal('place'), ...piece }),
@@ -295,7 +324,7 @@ export function execute(snapshot, input) {
         : 'Command ' + (n + 1) + (path.length ? ' · ' + path.join('.') : '')
     throw Error(label + ' — ' + issue.message)
   }
-  const groups = snapshot.doc.groups.slice()
+  let groups = snapshot.doc.groups.slice()
   let active = snapshot.active
   const budget = { visits: 0, shapes: 0 }
   for (const [n, c] of parsed.data.entries()) {
@@ -304,8 +333,9 @@ export function execute(snapshot, input) {
         if (groups.length >= 256) throw Error('Group limit reached')
         if (groups.some((g) => g.name === c.name))
           throw Error('Group already exists: ' + c.name)
-        active =
-          groups.push({ ...group(c.name), position: c.position ?? zero() }) - 1
+        const child = { ...group(c.name), position: c.position ?? zero() }
+        if (c.parent != null) child.parent = lookup(groups, c.parent, active)
+        active = groups.push(child) - 1
         continue
       }
       const i = lookup(groups, c.group, active),
@@ -319,14 +349,21 @@ export function execute(snapshot, input) {
         case 'group.delete':
           if (groups.length === 1)
             throw Error('Create another group before deleting the last group')
-          groups.splice(i, 1)
+          groups = removeGroup(groups, i)
           if (active > i) active--
           active = Math.min(active, groups.length - 1)
           break
         case 'group.anchor':
-          groups[i] = anchor(g, c.at)
-          if (groups[i].position.some((v) => Math.abs(v) >= 1e7))
-            throw Error('Anchor outside project range')
+          setPivot(groups, i, c.at)
+          break
+        case 'group.parent':
+        case 'group.detach':
+          groups[i] = reparent(
+            groups,
+            i,
+            c.parent == null ? null : lookup(groups, c.parent, active),
+            c.keepWorld,
+          )
           break
         case 'group.rotate':
           groups[i] = { ...g, rotation: c.rotation }
@@ -381,6 +418,7 @@ export function describe({ doc, active }, query = {}) {
   const { group: target, points } = inspectSchema.parse(query)
   const index = lookup(doc.groups, target, active)
   const map = liveBits(doc.groups[index])
+  const tree = hierarchy(doc.groups)
   return {
     name: doc.name,
     active,
@@ -390,6 +428,10 @@ export function describe({ doc, active }, query = {}) {
       name: g.name,
       locked: !!g.locked,
       visible: g.visible,
+      worldVisible: tree.visible[index],
+      parent: g.parent ?? null,
+      children: tree.children[index],
+      world: worldPose(doc.groups, index),
       position: g.position,
       anchor: g.pivot,
       rotation: g.rotation,

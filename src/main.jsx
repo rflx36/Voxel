@@ -8,6 +8,8 @@ import {
   Download,
   Box,
   Boxes,
+  FolderTree,
+  CornerDownRight,
   FilePlus2,
   FolderOpen,
   Save,
@@ -42,6 +44,7 @@ import { GroupLock, ComponentModes, EditPanel } from './mesh-ui.jsx'
 import { CylinderControls } from './cylinder-ui.jsx'
 import { CommandPanel } from './command-panel.jsx'
 import './style.css'
+import { inBranch } from './hierarchy.js'
 import { load } from './project.js'
 import bonechoir from '../Bonechoir.voxel'
 const s = new Studio(
@@ -269,9 +272,11 @@ function Groups() {
       0,
     ) ?? 0
   const bits = s.groups.reduce(
-    (n, g) =>
+    (n, g, i) =>
       n +
-      (g.visible ? bitCount(g.bits) + (g.build ? bitCount(g.build) : 0) : 0),
+      (s.tree.visible[i]
+        ? bitCount(g.bits) + (g.build ? bitCount(g.build) : 0)
+        : 0),
     0,
   )
   return (
@@ -313,38 +318,82 @@ function Groups() {
           <strong>Mesh groups</strong>
           <small>{s.groups.length}</small>
           <div className="spacer" />
+          <Button tip="Add child group" onClick={() => s.add(false, true)}>
+            <CornerDownRight /> Child
+          </Button>
           <Button tip="New group" onClick={() => s.add()}>
             <Plus />
           </Button>
         </div>
         <div className="list">
-          {s.groups.map((g, i) => (
-            <div key={i} className={'row ' + (i === s.active ? 'chosen' : '')}>
-              <button onClick={() => s.choose(i)}>
-                <Box />
-                <span>{g.name}</span>
-              </button>
-              <GroupLock compact s={s} index={i} />
-              <Button
-                tip={'Focus ' + g.name}
-                onClick={() => {
-                  s.choose(i)
-                  s.menu = ''
-                  s.ui()
-                  s.view.focus()
-                }}
+          {s.tree.order.map((i) => {
+            const g = s.groups[i]
+            const parent = s.groups[g.parent]
+            return (
+              <div
+                key={i}
+                className={'row ' + (i === s.active ? 'chosen' : '')}
+                style={{ paddingLeft: Math.min(7, s.tree.depth[i]) * 13 }}
               >
-                <Focus />
-              </Button>
-              <Button
-                tip={(g.visible ? 'Hide ' : 'Show ') + g.name}
-                onClick={() => s.update({ visible: !g.visible }, i)}
-              >
-                {g.visible ? <Eye /> : <EyeOff />}
-              </Button>
-            </div>
-          ))}
+                <button
+                  onClick={() => s.choose(i)}
+                  title={
+                    parent ? g.name + ' · Child of ' + parent.name : g.name
+                  }
+                >
+                  {s.tree.children[i].length ? (
+                    <FolderTree />
+                  ) : parent ? (
+                    <CornerDownRight />
+                  ) : (
+                    <Box />
+                  )}
+                  <span>{g.name}</span>
+                </button>
+                <GroupLock compact s={s} index={i} />
+                <Button
+                  tip={'Focus ' + g.name}
+                  onClick={() => {
+                    s.choose(i)
+                    s.menu = ''
+                    s.ui()
+                    s.view.focus()
+                  }}
+                >
+                  <Focus />
+                </Button>
+                <Button
+                  disabled={!!parent && !s.tree.visible[g.parent]}
+                  tip={(g.visible ? 'Hide ' : 'Show ') + g.name}
+                  onClick={() => s.update({ visible: !g.visible }, i)}
+                >
+                  {s.tree.visible[i] ? <Eye /> : <EyeOff />}
+                </Button>
+              </div>
+            )
+          })}
         </div>
+        <label className="row parentField">
+          Parent
+          <select
+            aria-label="Parent group"
+            disabled={s.current.locked}
+            value={s.current.parent ?? ''}
+            onChange={(e) => {
+              s.setParent(e.target.value === '' ? null : Number(e.target.value))
+              e.target.blur()
+            }}
+          >
+            <option value="">Scene root</option>
+            {s.tree.order
+              .filter((i) => !inBranch(s.groups, i, s.active))
+              .map((i) => (
+                <option key={i} value={i}>
+                  {i} · {s.groups[i].name}
+                </option>
+              ))}
+          </select>
+        </label>
         <div className="row groupEdit">
           <Field
             label="Rename group"
@@ -356,7 +405,11 @@ function Groups() {
             <Copy />
           </Button>
           <Button
-            tip="Delete group"
+            tip={
+              s.tree.children[s.active].length
+                ? 'Delete group and keep children'
+                : 'Delete group'
+            }
             disabled={s.current.locked}
             onClick={() => s.remove()}
           >
@@ -639,6 +692,11 @@ function Bar() {
           {transform && !g.locked && (
             <>
               <i />
+              {g.parent != null && s.tool !== 7 && (
+                <small title={'Relative to ' + s.groups[g.parent].name}>
+                  Local
+                </small>
+              )}
               {g[field].map((v, i) => (
                 <label key={i} className={'a' + i}>
                   {'XYZ'[i]}
@@ -806,10 +864,12 @@ function Help() {
           edit.
         </p>
         <p>
-          Choose a group with Select. F dims and locks other groups. Press F
-          again to exit focus. Drag the Move arrows or Rotate rings, or enter
-          exact values. Click a surface with Anchor to set the pivot. Positions
-          use bits and rotations use degrees.
+          Choose a group with Select. In Mesh groups, use Child to add a nested
+          group or Parent to attach an existing group. Choose Scene root to
+          detach. Moving or rotating a parent carries its children. F focuses
+          the whole branch. Press F again to exit focus. Drag the Move arrows or
+          Rotate rings, or enter exact values. Click a surface with Anchor to
+          set the pivot. Positions use bits and rotations use degrees.
         </p>
         <p>
           {s.saved

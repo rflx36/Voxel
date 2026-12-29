@@ -1,5 +1,6 @@
 import { Vector3, Quaternion, Matrix4 } from 'three'
 import { pickedPaint } from './paint.js'
+import { inBranch, worldPose, relativePose } from './hierarchy.js'
 import { liveBits } from './project.js'
 import {
   isCylinder,
@@ -65,8 +66,12 @@ export function surfaceHit(
   separate = s.separateSlope,
 ) {
   const hit = raycaster.intersectObjects(
-    objects.filter((o, i) => o.visible && (!s.focused || i === s.active)),
-    true,
+    objects
+      .filter(
+        (o, i) => o.visible && (!s.focused || inBranch(s.groups, i, s.active)),
+      )
+      .map((o) => o.children[0]),
+    false,
   )[0]
   const ground =
     floor.visible && raycaster.ray.origin.y > 0 && raycaster.ray.direction.y < 0
@@ -76,10 +81,14 @@ export function surfaceHit(
   if (onGround && (tool !== 0 || ground.distance > 24 * BLOCK)) return
   if (!onGround && !hit) return
 
-  const empty = tool === 0 && !s.current.bits.size && s.current.visible
+  const empty =
+    tool === 0 &&
+    !s.current.bits.size &&
+    objects[s.active].visible &&
+    !s.groups.some((g) => g.parent === s.active)
   const index = empty || onGround ? s.active : hit.object.userData.index
   const group = s.groups[index]
-  if (!group.visible) return
+  if (!objects[index].visible) return
   const world = onGround ? ground.point.setY(0) : hit.point
   let frame = objects[index].children[0].matrixWorld
   let newGroup = false
@@ -424,8 +433,14 @@ export function surfaceHit(
     empty || newGroup
       ? {
           pivot: center,
-          position: position.toArray(),
-          rotation: onGround ? [0, 0, 0] : support.rotation.slice(),
+          ...relativePose(s.groups, newGroup ? null : group.parent, {
+            position: position.toArray(),
+            rotation: onGround
+              ? [0, 0, 0]
+              : support.parent == null
+                ? support.rotation.slice()
+                : worldPose(s.groups, hit.object.userData.index).rotation,
+          }),
         }
       : undefined
   return {

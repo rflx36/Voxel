@@ -9,6 +9,7 @@ import { CHECKER, checker, CLAY_WIRE } from './checker.js'
 import { FaceGrid } from './face-grid.js'
 import { Daylight } from './daylight.js'
 import { surfaceHit } from './placement.js'
+import { inBranch } from './hierarchy.js'
 import { vec, quat } from './project.js'
 import { maxDiameter, profiles } from './cylinder.js'
 import { HeldItem } from './held-item.js'
@@ -193,6 +194,8 @@ export class View {
           .sub(vec(g.position))
           .applyQuaternion(o.quaternion.clone().invert())
         o.children[0].position.copy(vec(g.pivot).add(delta)).negate()
+        for (const j of s.tree.children[s.active])
+          this.objects[j].position.fromArray(s.groups[j].position).sub(delta)
       }
       r.shadowMap.needsUpdate = true
     })
@@ -252,7 +255,7 @@ export class View {
     this.cursor.visible = false
     while (objects.length > s.groups.length) {
       const o = objects.pop()
-      scene.remove(o)
+      o.removeFromParent()
       o.children[0].geometry.dispose()
     }
     const edit = s.editor,
@@ -283,7 +286,7 @@ export class View {
         o.surface = g.surface
         o.bits = g.bits
       }
-      const dim = s.focused && i !== s.active
+      const dim = s.focused && !inBranch(s.groups, i, s.active)
       m.baseMaterial = dim
         ? s.mode === CHECKER
           ? checkerGhost
@@ -298,9 +301,20 @@ export class View {
       o.quaternion.copy(quat(g))
       m.position.fromArray(g.pivot).negate()
       m.userData.index = i
-      o.visible = g.visible
-      o.updateMatrixWorld(true)
+      o.visible = s.tree.visible[i]
     })
+    // Detach changed links before reusing indexed objects across undo or deletion.
+    objects.forEach((o, i) => {
+      const parent = objects[s.groups[i].parent] ?? scene
+      if (o.parent !== parent) o.removeFromParent()
+    })
+    for (const i of s.tree.order) {
+      const o = objects[i]
+      if (!o.parent) (objects[s.groups[i].parent] ?? scene).add(o)
+      o.updateMatrix()
+      o.updateWorldMatrix(false, false)
+      o.children[0].updateMatrixWorld(true)
+    }
     const active = objects[s.active]
     ctl.detach()
     ctl.enabled = false
@@ -313,19 +327,39 @@ export class View {
       !s.current.locked &&
       s.tool >= 5 &&
       active.visible &&
-      active.bits.size &&
+      (active.bits.size || s.tree.children[s.active].length) &&
       !s.fly
     ) {
       ctl.enabled = true
       ctl.setMode(s.tool === 6 ? 'rotate' : 'translate')
       ctl.attach(active)
     }
-    this.bound.visible =
-      !edit.enabled && s.tool === 4 && active.visible && active.bits.size > 0
-    if (this.bound.visible) this.bound.box.setFromObject(active, true)
+    this.bound.visible = !edit.enabled && s.tool === 4 && active.visible
+    if (this.bound.visible) {
+      const box = this.bound.box.makeEmpty()
+      for (const o of this.branch()) box.expandByObject(o.children[0], true)
+      this.bound.visible = !box.isEmpty()
+    }
     this.grid.visible = s.grid
     this.renderer.shadowMap.needsUpdate = true
     this.dirty = true
+  }
+  branch() {
+    return this.objects.filter(
+      (o, i) => o.visible && inBranch(this.s.groups, i, this.s.active),
+    )
+  }
+  branchCenter() {
+    const active = this.objects[this.s.active]
+    const box = new T.Box3(),
+      matrix = new T.Matrix4()
+    const inverse = active.children[0].matrixWorld.clone().invert()
+    for (const o of this.branch()) {
+      const m = o.children[0]
+      matrix.multiplyMatrices(inverse, m.matrixWorld)
+      box.union(m.geometry.boundingBox.clone().applyMatrix4(matrix))
+    }
+    return box.getCenter(new V()).toArray()
   }
   home() {
     if (this.s.portrait && this.s.fly) this.fly(false)
@@ -340,17 +374,18 @@ export class View {
     const { s, cam } = this
     this.aimed = false
     this.lastMouse = null
-    if (!all && !s.current.visible) s.update({ visible: true })
+    if (!all && !s.shown) s.reveal()
     s.focused = !all
-    s.menu = ''
+    if (s.menu !== 'groups') s.menu = ''
     s.refresh()
     const list = all
       ? this.objects.filter(
           (o, i) => o.visible && (!include || include(s.groups[i])),
         )
-      : [this.objects[s.active]]
+      : this.branch()
     const box = new T.Box3()
-    for (const o of list) if (o.bits.size) box.expandByObject(o, true)
+    for (const o of list)
+      if (o.bits.size) box.expandByObject(o.children[0], true)
     if (box.isEmpty()) {
       this.target.set(0, 0, 0)
       this.distance = 6 * BLOCK
@@ -893,6 +928,7 @@ export class View {
         if (e.key === 'Escape') s.menuOpen('commands')
         return
       }
+      if (e.target?.tagName === 'SELECT') return
       if (e.target instanceof HTMLInputElement) {
         if (e.key === 'Escape' || (e.key === 'Enter' && !e.target.form)) {
           e.target.blur()

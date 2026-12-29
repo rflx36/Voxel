@@ -4,17 +4,8 @@ import { subtractCut } from './ramp-mesh.js'
 import { validSurface } from './surface.js'
 import { coverage, dimensions, orientations } from './ramp.js'
 import { key, unpack, BLOCK, EMPTY, subIndex, bitAt } from './mesh.js'
-import { Vector3, Quaternion, Euler } from 'three'
-
-export const vec = (p) => new Vector3(...p)
-export const quat = (g) =>
-  new Quaternion().setFromEuler(
-    new Euler(...g.rotation.map((d) => (d * Math.PI) / 180)),
-  )
-export function anchor(g, point) {
-  const shift = vec(point).sub(vec(g.pivot)).applyQuaternion(quat(g))
-  return { ...g, pivot: point, position: vec(g.position).add(shift).toArray() }
-}
+import { hierarchy } from './hierarchy.js'
+export { vec, quat, anchor } from './hierarchy.js'
 
 export function group(name, bits = new Map(), pivot = [0, 0, 0]) {
   return {
@@ -314,6 +305,7 @@ export function load(data) {
     }
     if (doc.version === 1) upgradeCoordinates(g)
   }
+  hierarchy(doc.groups)
   doc.version = 2
   return doc
 }

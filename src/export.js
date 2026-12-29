@@ -1,5 +1,6 @@
-import { Scene, Mesh, MeshStandardMaterial } from 'three'
+import { Scene, Group, Mesh, MeshStandardMaterial } from 'three'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
+import { hierarchy } from './hierarchy.js'
 import { checker } from './checker.js'
 import { quat } from './project.js'
 import { BLOCK } from './mesh.js'
@@ -14,13 +15,30 @@ export async function exportModel(groups, geometryFor, checked = false) {
     map: checked ? checker : null,
     roughness: 0.85,
   })
+  const nodes = []
   try {
-    groups.forEach((g, i) => {
-      if (
-        !g.visible ||
-        (!g.build?.size && (!g.bits.size || g.surface?.faces.length === 0))
-      )
-        return
+    const { order, visible } = hierarchy(groups)
+    // Retain empty parents only when a visible exported descendant needs them.
+    const included = new Set()
+    for (const i of order.slice().reverse()) {
+      const g = groups[i]
+      if (!visible[i]) continue
+      if (g.build?.size || (g.bits.size && g.surface?.faces.length !== 0))
+        included.add(i)
+      if (included.has(i) && g.parent != null) included.add(g.parent)
+    }
+    for (const i of order) {
+      if (!included.has(i)) continue
+      const g = groups[i]
+      const node = (nodes[i] = makeNode(g, i))
+      node.name = g.name
+      node.position.fromArray(g.position).divideScalar(BLOCK)
+      node.quaternion.copy(quat(g))
+      ;(nodes[g.parent] ?? scene).add(node)
+    }
+    function makeNode(g, i) {
+      if (!g.build?.size && (!g.bits.size || g.surface?.faces.length === 0))
+        return new Group()
       // Never inherit an unoptimized mesh from a preview or a third-party caller.
       const preview = geometryFor?.(i)
       const source = preview?.userData.optimized ? preview : groupGeometry(g)
@@ -42,12 +60,8 @@ export async function exportModel(groups, geometryFor, checked = false) {
       if (source !== preview) source.dispose()
       local.translate(...g.pivot.map((x) => -x))
       local.scale(1 / BLOCK, 1 / BLOCK, 1 / BLOCK)
-      const mesh = new Mesh(local, mat)
-      mesh.name = g.name
-      mesh.position.fromArray(g.position).divideScalar(BLOCK)
-      mesh.quaternion.copy(quat(g))
-      scene.add(mesh)
-    })
+      return new Mesh(local, mat)
+    }
     if (!scene.children.length) return null
     scene.updateMatrixWorld(true)
     return await new GLTFExporter().parseAsync(scene, {
@@ -55,7 +69,8 @@ export async function exportModel(groups, geometryFor, checked = false) {
       trs: true,
     })
   } finally {
-    for (const mesh of scene.children) {
+    for (const mesh of nodes) {
+      if (!mesh?.isMesh) continue
       mesh.geometry.dispose()
       if (mesh.material !== material) {
         mesh.material.map.dispose()

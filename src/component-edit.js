@@ -127,7 +127,7 @@ export class ComponentEdit {
     const { ctl } = this.view
     const g = this.s.current,
       m = this.mesh
-    this.frame.visible = this.enabled && g.visible && !g.locked
+    this.frame.visible = this.enabled && this.s.shown && !g.locked
     if (!this.frame.visible) {
       if (!this.source) return
       this.clear()
@@ -213,10 +213,10 @@ export class ComponentEdit {
       1 - (2 * (e.clientY - rect.top)) / rect.height,
     )
     ray.setFromCamera(xy, cam)
-    const targets = objects.filter(
-      (o, i) => o.visible && (!this.s.focused || this.s.active === i),
-    )
-    let hit = ray.intersectObjects(targets, true)[0]
+    const targets = (
+      this.s.focused ? this.view.branch() : objects.filter((o) => o.visible)
+    ).map((o) => o.children[0])
+    let hit = ray.intersectObjects(targets, false)[0]
     // Allow clicks on the outside half of a vertex marker or silhouette edge.
     if (!hit && this.kind !== 'Face') {
       for (const [x, y] of [
@@ -236,7 +236,7 @@ export class ComponentEdit {
           ),
           cam,
         )
-        hit = ray.intersectObjects(targets, true)[0]
+        hit = ray.intersectObjects(targets, false)[0]
         if (hit) break
       }
     }

@@ -76,9 +76,17 @@ Enable **Hollow** for an open pipe or ring. Set **Wall** with the slider or use 
 
 Each block is **16 × 16 × 16 bits**. The brush starts at 16 bits. Press Q to reduce it or E to increase it through 1, 2, 4, 8 and 16 bits per edge. Movement scales with that edge length in flight and free cursor mode, including ascent and descent. Flight speed is independent of zoom. An 8-bit brush moves at half speed and a 1-bit brush moves at 1/16 speed. Place fills empty bits. Paint recolors occupied bits. Carve removes occupied bits. The brush targets the group under the crosshair or cursor. Use the top-left group menu to add a group, then place its first block on the ground or an existing surface. Rename groups in the menu and use the eye buttons to hide or show them.
 
-Select a mesh group with 5 and click, or use the group menu. F frames that group and dims the other groups. Edits are restricted to the focused group. F again restores the full view. Move, Rotate and Anchor automatically release the cursor. Drag the gizmo or enter precise X, Y and Z values. Translation uses world bits, rotation uses degrees, and anchor coordinates use local bits. With Anchor, click any exposed bit face to put the pivot at its center. Moving the pivot preserves the shape's world position until you rotate it. The target icon next to the anchor fields recenters it.
+Select a mesh group with 5 and click, or use the group menu. F frames the group and its descendants. Other groups are dimmed and excluded from picking. F again restores the full view. Move, Rotate and Anchor automatically release the cursor. Drag the gizmo or enter precise X, Y and Z values. Translation uses world bits, rotation uses degrees, and anchor coordinates use local bits. With Anchor, click any exposed bit face to put the pivot at its center. Moving the pivot preserves the shape's world position until you rotate it. The target icon next to the anchor fields recenters it.
 
 ## Editing the mesh
+
+### Parent and child groups
+
+In **Mesh groups**, select a group and use **Child** to add a part. To connect existing parts, select the child and choose a **Parent**. Choose **Scene root** to detach it. The menu indents nested parts and excludes parents that would make a cycle. An empty group can serve as a collection with a shared pivot.
+
+Move and rotate operate on the whole branch. The numeric fields are local to the parent pivot. Anchor adjusts the selected pivot while keeping the geometry and descendants in place. Focus and Ctrl D include descendants. Hiding a parent hides its branch while preserving each child's visibility setting. Locks protect direct edits. A locked part still follows its parent. Deleting a group keeps its children in place one level higher and requires unlocking direct children first.
+
+Editable projects store optional parent indices. Flat files open as root groups. Optimized and checker GLBs preserve the visible hierarchy, including empty ancestors needed as joints. Geometry remains relative to each node's pivot.
 
 Use the padlock by the active name or beside a group in the groups menu to protect it from changes. You can still select, focus, hide and duplicate locked groups. Copies start unlocked.
 
@@ -123,16 +131,32 @@ Use XYZ arrays with Y up and 16 bits per block. Geometry uses local integer coor
 
 | Operation | Fields and behavior |
 | --- | --- |
-| `group.create` | Unique `name`, optional world `position` in bits. Selects the new empty group. |
+| `group.create` | Unique `name`, optional `parent` by name or index and optional `position` in bits relative to that parent. Selects the new group. |
+| `group.parent` | Set `parent` to a name, index or null. Defaults to `keepWorld: true`. Use false to retain local values. |
+| `group.detach` | Return to scene root with world pose preserved. |
 | `group.select` | Required `group` name or index. |
-| `group.delete` | Required `group`. Removes the group and its contents. Keep at least one group. |
+| `group.delete` | Required `group`. Removes its geometry and promotes children with world pose preserved. Keep at least one group. |
 | `group.anchor` | Local `at` in bits. Changes the pivot while preserving the geometry's world position. |
-| `group.move` | Absolute world `position` of the anchor in bits. |
-| `group.rotate` | Absolute XYZ Euler `rotation` in degrees about the anchor. For example, [0,45,0] sets a 45° Y rotation. |
+| `group.move` | `position` in bits relative to the parent pivot, world at root. |
+| `group.rotate` | XYZ Euler `rotation` in degrees about the anchor, relative to parent or world at root. For example, [0,45,0] sets a 45° Y rotation. |
 | `place` | `at` and `shape` (cube, wedge, corner_wedge, circle or cylinder). Optional `size` of 1, 2, 4, 8 or 16 bits, default 1 for round shapes and 16 otherwise. Optional `color` in #RRGGBB, default #e1dbd6. |
 | `fill` | Same fields as place plus `count` in pieces along XYZ. For size 8, [4,1,2] covers 32 × 8 × 16 bits. |
 | `delete` | `at` and `extent` in bits. Clears that rectangular region. |
 | `paint` | `at`, `extent` in bits and `color`. Recolors occupied bits and preserves slope cuts. |
+
+### Assembly example
+
+Use **Load caster** in Agent commands or [caster.json](examples/caster.json). Caster is an empty parent, Fork steers about Y, and Wheel rolls around its own X axis. After loading it, try this batch.
+
+```json
+[
+  {"op":"group.rotate","group":"Fork","rotation":[0,65,0]},
+  {"op":"group.rotate","group":"Wheel","rotation":[120,0,0]},
+  {"op":"group.move","group":"Caster","position":[48,20,0]}
+]
+```
+
+**Copy scene info** and MCP `voxel_inspect` show local `position` and `rotation`, `world.position`, `world.rotation`, parent and child indices (`parent`, `children`), plus inherited `worldVisible`. Use `{"op":"group.parent","group":"Wheel","parent":"Caster"}` to attach the wheel directly to Caster without moving it. Use `{"op":"group.detach","group":"Wheel"}` to detach.
 
 ### Round pieces
 

@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { batchSchema, inspectSchema, example } from './src/commands.js'
 import { project } from './agent-project.js'
+import casterExample from './examples/caster.json' with { type: 'json' }
 import pipeExample from './examples/pipe.json' with { type: 'json' }
 
 const scene = project(process.argv[2])
@@ -38,13 +39,14 @@ tool(
     rotation:
       'Piece angles are 90-degree steps applied in X, Y, Z order like keys X, R, Z. Default wedge descends toward +X. Y 90 turns downhill to +Z. Corner also slopes toward -Z at zero rotation.',
     groups:
-      'group.create selects the new group. Other edits target active unless group is provided. group.anchor takes a local pivot preserving world geometry. group.move sets its world position in bits. group.rotate sets absolute XYZ Euler degrees.',
+      'group.create selects the new group. Other edits target active unless group is provided. group.anchor takes a local pivot preserving world geometry. group.move sets position in bits. group.rotate sets XYZ Euler degrees. Both relative to parent pivot or world at root. group.create accepts optional parent by name or index. Empty groups can be parents. group.parent takes parent and defaults to keepWorld:true. Use parent:null or group.detach to detach. group.delete promotes children, preserving world pose. Inspect parent and children indices and world transforms.',
     workflow:
       'Inspect first. Send commands with dryRun:true, then repeat with dryRun:false and expectedRevision from the check. Overlaps require replace:true. Wedges clear their entire box. Round shapes overwrite occupied cells in their footprint only. Locked groups cannot be changed. Edits on groups with an edited mesh affect the live voxel layer only.',
     cylinders:
       'Use shape circle for a single layer or cylinder for length in steps. Diameter 2–24 steps, size 1/2/4/8/16 bits, axis x/y/z, profile diamond/bevel/octagon/high. Defaults are diameter 2, size 1, length 1, Y, high. High uses 16 sloped sides if diameter times size is at least 6 bits, otherwise 8. Omit zero-based [u,v] cells along the full length before rotation (YZ for X, XZ for Y, XY for Z). Omitted cells stay untouched.',
     pipes:
       'Use hollow:true with shape cylinder or circle in place or fill. Set thickness in whole bits (default 1). The bore follows the outer profile, with diameter * size - 2 * thickness bits of clearance. Leave at least 1 bit open. At size 1 the hollow diameter defaults to 3. Omitted cells and the open center are preserved even when replacing.',
+    casterExample,
     pipeExample,
     example,
   }),

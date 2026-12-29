@@ -2,10 +2,12 @@ import React, { useState } from 'react'
 import { Terminal, X, Play, Clipboard, Check } from 'lucide-react'
 import { describe, execute, example } from './commands.js'
 
+import casterExample from '../examples/caster.json'
 import pipeExample from '../examples/pipe.json'
 const format = (commands) =>
   '[\n  ' + commands.map((c) => JSON.stringify(c)).join(',\n  ') + '\n]'
 const sample = format(example),
+  caster = format(casterExample),
   pipe = format(pipeExample)
 export function CommandPanel({ s }) {
   const [draft, setDraft] = useState(s.commandDraft ?? '')
@@ -15,6 +17,7 @@ export function CommandPanel({ s }) {
     s.commandDraft = text
     report(null)
   }
+  const custom = !!draft.trim() && ![sample, pipe, caster].includes(draft)
   function check(run) {
     try {
       const commands = JSON.parse(draft)
@@ -41,7 +44,10 @@ export function CommandPanel({ s }) {
       s.editor.kind = ''
       s.change(next.doc, next.active)
       s.view.focus(
-        !s.current.visible || (!s.current.bits.size && !s.current.build?.size),
+        !s.shown ||
+          (!s.tree.children[s.active].length &&
+            !s.current.bits.size &&
+            !s.current.build?.size),
       )
       s.toast('Ran ' + count + ' · Ctrl Z to undo')
     } catch (error) {
@@ -54,7 +60,7 @@ export function CommandPanel({ s }) {
         JSON.stringify(describe(s.snapshot), null, 2),
       )
       report({
-        text: 'Copied groups, transforms, bounds, locks and bit counts for your agent.',
+        text: 'Copied hierarchy, local and world transforms, bounds, locks and bit counts.',
       })
     } catch {
       report({
@@ -128,14 +134,23 @@ export function CommandPanel({ s }) {
             bits. Paint requires color.
           </p>
           <p>
-            <b>group.create</b> takes name and optional position.{' '}
+            <b>group.create</b> takes name, optional position and optional
+            parent. An empty group can hold children.{' '}
             <b>group.select · group.delete</b> require group by name or
             zero-based index. Other edits default to the active group.
           </p>
           <p>
-            <b>group.anchor</b> takes local at. <b>group.move</b> takes world
-            position. <b>group.rotate</b> takes absolute XYZ rotation in
-            degrees.
+            <b>group.parent</b> takes parent by name or index. It keeps world
+            pose unless keepWorld is false. Use parent null or{' '}
+            <b>group.detach</b> to return to the root. Deleting a group promotes
+            its children one level.
+          </p>
+          <p>
+            <b>group.anchor</b> takes local at and keeps the assembly in place.
+            <b> group.move</b> sets position in bits. <b>group.rotate</b> sets
+            XYZ rotation in degrees. Both are relative to the parent pivot, or
+            world space at the root. Copy scene info lists parent, children and
+            world transforms.
           </p>
         </details>
         <output aria-live="polite" className={status?.error ? 'cmdError' : ''}>
@@ -145,17 +160,24 @@ export function CommandPanel({ s }) {
         <div className="cmdRow">
           <button
             onClick={() => edit(sample)}
-            disabled={!!draft.trim() && draft !== sample && draft !== pipe}
+            disabled={custom}
             title="Start with an empty field to load the gate example"
           >
             Load example
           </button>
           <button
             onClick={() => edit(pipe)}
-            disabled={!!draft.trim() && draft !== sample && draft !== pipe}
+            disabled={custom}
             title="Load three stacked hollow cylinders"
           >
             Load pipe
+          </button>
+          <button
+            onClick={() => edit(caster)}
+            disabled={custom}
+            title="Nested steering fork and rolling wheel"
+          >
+            Load caster
           </button>
           <button
             className="cmdEnd"

@@ -16,6 +16,13 @@ import {
   liveBits,
   groupCells,
 } from './project.js'
+import {
+  hierarchy,
+  inBranch,
+  reparent,
+  removeGroup,
+  setPivot,
+} from './hierarchy.js'
 import { BLOCK } from './mesh.js'
 
 export const tools = [
@@ -38,12 +45,10 @@ const download = (name, blob) => {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
 function initialGroup(doc) {
-  return Number.isInteger(doc.active) && doc.groups[doc.active]?.visible
+  const { visible } = hierarchy(doc.groups)
+  return Number.isInteger(doc.active) && visible[doc.active]
     ? doc.active
-    : Math.max(
-        0,
-        doc.groups.findIndex((g) => g.visible),
-      )
+    : Math.max(0, visible.indexOf(true))
 }
 export class Studio {
   focused = false
@@ -123,6 +128,16 @@ export class Studio {
   get groups() {
     return this.doc.groups
   }
+  get tree() {
+    if (this.treeGroups !== this.groups) {
+      this.treeGroups = this.groups
+      this.groupTree = hierarchy(this.groups)
+    }
+    return this.groupTree
+  }
+  get shown() {
+    return this.tree.visible[this.active]
+  }
   get current() {
     return this.groups[this.active]
   }
@@ -181,7 +196,7 @@ export class Studio {
     }
     this.doc = doc
     this.active = active
-    if (!this.current.visible) this.focused = false
+    if (!this.shown) this.focused = false
     this.refresh()
     clearTimeout(this.saveTimer)
     this.saveTimer = setTimeout(() => this.persist(), 350)
@@ -206,9 +221,24 @@ export class Studio {
   }
   choose(i) {
     this.active = i
-    if (!this.current.visible) this.update({ visible: true })
+    if (!this.shown) this.reveal()
     else this.refresh()
     if (this.focused) this.view.focus()
+  }
+  reveal() {
+    const groups = this.groups.slice()
+    for (let i = this.active; i != null; i = groups[i].parent)
+      groups[i] = { ...groups[i], visible: true }
+    this.change({ ...this.doc, groups })
+  }
+  setParent(parent) {
+    const groups = this.groups.slice()
+    try {
+      groups[this.active] = reparent(groups, this.active, parent)
+    } catch (e) {
+      return this.toast(e.message)
+    }
+    this.change({ ...this.doc, groups })
   }
   turnSlope(axis = 1) {
     this.direction = rotateWedge(this.direction, axis)
@@ -263,8 +293,8 @@ export class Studio {
     if (this.view) this.view.pressed = null
     this.menu = ''
     if (this.fly && index >= 5) this.view.fly(false)
-    if (!this.current.visible) {
-      const i = this.groups.findIndex((g) => g.visible)
+    if (!this.shown) {
+      const i = this.tree.visible.indexOf(true)
       if (i >= 0) this.active = i
       else this.choose(this.active)
     }
@@ -311,39 +341,42 @@ export class Studio {
       this.toast('Cannot open this file. Choose a valid .voxel project.')
     }
   }
-  add(copy = false) {
+  add(copy = false, child = false) {
     if (this.editor) this.editor.kind = ''
     if (this.fly && copy) this.view.fly(false)
-    if (
-      copy &&
-      this.groups.reduce(
-        (n, g) => n + groupCells(g),
-        groupCells(this.current),
-      ) > 2000000
-    )
-      return this.toast('Project limit reached')
-    if (this.groups.length >= 256) return this.toast('Group limit reached')
-    this.focused = false
-    const g = this.current
-    const next = copy
-      ? {
+    const groups = this.groups.slice()
+    if (copy) {
+      const copies = new Map()
+      for (const i of this.tree.order) {
+        if (!inBranch(this.groups, i, this.active)) continue
+        const g = this.groups[i]
+        const next = {
           ...g,
           locked: false,
-          visible: true,
           name: g.name.slice(0, 94) + ' copy',
-          position: vec(g.position)
-            .add(new Vector3(BLOCK, 0, 0))
-            .toArray(),
         }
-      : group('Group ' + (this.groups.length + 1))
-    this.menu = ''
+        if (i === this.active) {
+          next.visible = true
+          next.position = vec(g.position)
+            .add(new Vector3(BLOCK, 0, 0))
+            .toArray()
+        } else next.parent = copies.get(g.parent)
+        copies.set(i, groups.push(next) - 1)
+      }
+      if (groups.reduce((n, g) => n + groupCells(g), 0) > 2000000)
+        return this.toast('Project limit reached')
+    } else {
+      const next = group('Group ' + (groups.length + 1))
+      if (child) next.parent = this.active
+      groups.push(next)
+    }
+    if (groups.length > 256) return this.toast('Group limit reached')
+    this.focused = false
+    this.menu = child ? 'groups' : ''
     this.slope = false
     this.cylinder = false
     this.tool = copy ? 5 : 0
-    this.change(
-      { ...this.doc, groups: [...this.groups, next] },
-      this.groups.length,
-    )
+    this.change({ ...this.doc, groups }, this.groups.length)
     this.toast(
       copy
         ? 'Drag the arrows to move the copy'
@@ -353,7 +386,12 @@ export class Studio {
   remove() {
     if (this.current.locked) return this.toast('Unlock this group to delete it')
     this.focused = false
-    const groups = this.groups.filter((g, i) => i !== this.active)
+    let groups
+    try {
+      groups = removeGroup(this.groups, this.active)
+    } catch (e) {
+      return this.toast(e.message)
+    }
     if (!groups.length) groups.push(group('Group 1'))
     this.change(
       { ...this.doc, groups },
@@ -361,11 +399,18 @@ export class Studio {
     )
   }
   setAnchor(point) {
-    this.update(anchor(this.current, point))
+    if (this.current.locked) return this.toast('Unlock this group to edit it')
+    const groups = this.groups.slice()
+    try {
+      setPivot(groups, this.active, point)
+    } catch (e) {
+      this.refresh()
+      return this.toast(e.message)
+    }
+    this.change({ ...this.doc, groups })
   }
   centerAnchor() {
-    const b = this.view.objects[this.active].children[0].geometry.boundingBox
-    this.setAnchor(b.getCenter(new Vector3()).toArray())
+    this.setAnchor(this.view.branchCenter())
   }
   field(axis, value) {
     if (!Number.isFinite(value) || Math.abs(value) > 100000)
@@ -446,7 +491,7 @@ export class Studio {
       ? { build: bits.size ? bits : undefined, visible: true }
       : { bits, visible: true }
     if (hit.first) Object.assign(patch, hit.first)
-    else if (!g.bits.size)
+    else if (!g.bits.size && !this.tree.children[index]?.length)
       Object.assign(
         patch,
         anchor(

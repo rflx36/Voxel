@@ -1,0 +1,13 @@
+[
+  {"op":"group.create","name":"Caster","position":[32,20,0]},
+  {"op":"group.create","name":"Fork","parent":"Caster"},
+  {"op":"fill","shape":"cube","at":[-5,-2,-4],"size":2,"count":[5,1,6],"color":"#77969D"},
+  {"op":"fill","shape":"cube","at":[-5,-14,2],"size":2,"count":[1,6,3],"color":"#55747C"},
+  {"op":"fill","shape":"cube","at":[3,-14,2],"size":2,"count":[1,6,3],"color":"#55747C"},
+  {"op":"group.create","name":"Wheel","parent":"Fork","position":[0,-12,5]},
+  {"op":"place","shape":"cylinder","axis":"x","diameter":16,"length":6,"at":[-3,-8,-8],"color":"#353743"},
+  {"op":"place","shape":"cylinder","axis":"x","diameter":4,"length":12,"at":[-6,-2,-2],"color":"#FFBD80","replace":true},
+  {"op":"group.rotate","rotation":[45,0,0]},
+  {"op":"group.rotate","group":"Fork","rotation":[0,30,0]},
+  {"op":"group.select","group":"Caster"}
+]

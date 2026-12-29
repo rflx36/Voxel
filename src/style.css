@@ -833,10 +833,31 @@ kbd {
 }
 .menu.groupMenu {
   top: 42px;
-  width: min(315px, 94vw);
+  width: min(356px, 94vw);
+  max-height: calc(100dvh - 134px);
+  overflow: auto;
 }
 .groupMenu > .row {
   padding: 3px 5px;
+}
+.groupMenu > .parentField {
+  display: flex;
+  gap: 10px;
+  color: var(--rose);
+  margin: 4px 0 8px;
+}
+.parentField select {
+  min-width: 0;
+  flex: 1;
+  color: #f5f2f5;
+  font: inherit;
+  background: #272832;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 7px;
+}
+.parentField select:focus {
+  outline: 1px solid var(--rose);
 }
 .groupMenu .list {
   max-height: 43vh;

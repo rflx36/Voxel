@@ -42,7 +42,7 @@ export function ComponentModes({ s }) {
               key={kind}
               title={'Edit ' + kind.toLowerCase() + ' (Esc to exit)'}
               aria-pressed={e.kind === kind}
-              disabled={s.current.locked || !s.current.visible}
+              disabled={s.current.locked || !s.shown}
               onClick={() => e.setKind(kind)}
             >
               <Icon />
@@ -175,7 +175,7 @@ export function EditPanel({ s }) {
           <span>
             {s.current.locked
               ? 'Group locked'
-              : !s.current.visible
+              : !s.shown
                 ? 'Group hidden'
                 : 'Click to select · Shift adds' +
                   (face ? ' · Double-click a plane' : '')}

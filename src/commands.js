@@ -2,6 +2,7 @@ import {
   profiles,
   resolveProfile,
   maxDiameter,
+  cylinderAtCut,
   isCylinder,
   cylinderSpec,
   orientSection,
@@ -28,6 +29,19 @@ const piece = {
   ...target,
   at,
   shape: z.enum(['cube', 'wedge', 'corner_wedge', 'circle', 'cylinder']),
+  hollow: z
+    .boolean()
+    .optional()
+    .describe(
+      'Make an open pipe or ring with the selected profile. Default false unless thickness is provided.',
+    ),
+  thickness: z
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      'Wall thickness in bits, independent of size. Defaults to 1 for hollow shapes. Leave at least 1 bit open.',
+    ),
   omit: z
     .array(
       z
@@ -49,7 +63,9 @@ const piece = {
     .min(2)
     .max(maxDiameter)
     .optional()
-    .describe('Circle or cylinder width in size steps, default 2.'),
+    .describe(
+      'Diameter in size steps. Defaults to 2, or 3 for a hollow shape at size 1.',
+    ),
   length: z
     .int()
     .min(1)
@@ -198,7 +214,15 @@ function applyBrush(g, c, budget) {
   const size = c.size ?? (round ? 1 : BLOCK)
   if (
     !round &&
-    [c.axis, c.diameter, c.length, c.profile, c.omit].some((v) => v != null)
+    [
+      c.axis,
+      c.diameter,
+      c.length,
+      c.profile,
+      c.omit,
+      c.hollow,
+      c.thickness,
+    ].some((v) => v != null)
   )
     throw Error('Cylinder options require shape circle or cylinder')
   let cylinder
@@ -207,7 +231,10 @@ function applyBrush(g, c, budget) {
       throw Error('Use cylinder for more than one layer')
     if (size * (c.length ?? 1) > 1024)
       throw Error('Maximum cylinder length is 1024 bits')
-    const diameter = c.diameter ?? 2
+    if (c.hollow === false && c.thickness != null)
+      throw Error('Wall thickness requires a hollow cylinder or circle')
+    const thickness = c.thickness ?? (c.hollow ? 1 : 0)
+    const diameter = c.diameter ?? (thickness && size === 1 ? 3 : 2)
     const { axis, omit } = orientSection(
       'xyz'.indexOf((c.axis ?? 'y').toLowerCase()),
       diameter,
@@ -223,6 +250,7 @@ function applyBrush(g, c, budget) {
       resolveProfile(size * diameter, profiles.indexOf(c.profile ?? 'high')),
       c.length ?? 1,
       omit,
+      thickness,
     )
     if (cylinder.skip.size && !hasSection(cylinder))
       throw Error('A cylinder needs at least one occupied cell')
@@ -374,7 +402,8 @@ export function describe({ doc, active }, query = {}) {
           sampleGroup: index,
           samples: points.map((at) => {
             const tint = bitAt(map, ...at),
-              cut = cutAt(map, ...at)
+              raw = cutAt(map, ...at),
+              cut = cylinderAtCut(raw) ?? raw
             return {
               at,
               color:
@@ -386,6 +415,13 @@ export function describe({ doc, active }, query = {}) {
                       shape: 'cylinder',
                       origin: cut.slice(0, 3),
                       diameterBits: cut[3],
+                      ...(cut[7]
+                        ? {
+                            hollow: true,
+                            thickness: cut[7],
+                            innerDiameterBits: cut[3] - 2 * cut[7],
+                          }
+                        : {}),
                       lengthBits: cut[4],
                       axis: 'xyz'[cut[5]],
                       profile: profiles[cut[6]],

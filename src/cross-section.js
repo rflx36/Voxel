@@ -1,51 +1,91 @@
-import { cylinderSpec } from './cylinder.js'
+import { cylinderSpec, OUTER } from './cylinder.js'
 import { brush } from './project.js'
-import { geometry } from './mesh.js'
+import { geometry, bitAt } from './mesh.js'
 
-// Build only a single unit layer. The real brush scales the same cross section
-// in all directions. This keeps the previews cheap even at a 16-bit step.
-export function sectionBits(diameter, profile, omit = [], axis = 1) {
+// Preview just one logical layer. Convert the bore to cell units so that
+// even a 1-bit wall on a 384-bit brush only needs a 24 by 24 preview.
+export function sectionBits(
+  diameter,
+  profile,
+  omit = [],
+  axis = 1,
+  size = 1,
+  thickness = 0,
+) {
   const cylinder = cylinderSpec(1, diameter, axis, profile, 1, omit)
+  if (thickness) {
+    cylinder.thickness = thickness / size
+    cylinder.params.push(cylinder.thickness, OUTER)
+  }
   return brush(new Map(), [0, 0, 0], 1, 0xffffff, 'Place', null, {
     extent: cylinder.dims,
     cylinder,
   })
 }
-export function hasSection({ diameter, params, skip }) {
+export function hasSection({ diameter, params, skip, size, thickness }) {
   return (
     sectionBits(
       diameter,
       params[3],
       [...skip].map((n) => [Math.floor(n / diameter), n % diameter]),
+      1,
+      size,
+      thickness,
     ).size > 0
   )
 }
-// Measure the remaining cap once per edit. Whole rows can be cut away
-// from a sideways stamp, moving the contact surface inside its original box.
 const masks = new WeakMap()
-export function sectionInsets({ diameter, profile, omit }) {
+export function sectionInsets({ diameter, profile, omit, size, thickness }) {
   const cached = masks.get(omit)
-  if (cached?.diameter === diameter && cached.profile === profile)
-    return cached.insets
-  const points = sectionPreview(diameter, profile, omit).triangles.flat()
+  const key = [diameter, profile, size, thickness].join()
+  if (cached?.key === key) return cached.insets
+  const points = sectionPreview(
+    diameter,
+    profile,
+    omit,
+    size,
+    thickness,
+  ).triangles.flat()
   const insets = [0, 1].map((i) => {
     const values = points.map((p) => p[i])
     return [Math.min(...values), diameter - Math.max(...values)]
   })
-  masks.set(omit, { diameter, profile, insets })
+  masks.set(omit, { key, insets })
   return insets
 }
 export function sectionMesh(round) {
-  const { diameter, axis, profile, omit, length } = round
-  const mesh = geometry(sectionBits(diameter, profile, omit, axis), true)
+  const {
+    diameter,
+    axis,
+    profile,
+    omit,
+    length,
+    size = 1,
+    thickness = 0,
+  } = round
+  const mesh = geometry(
+    sectionBits(diameter, profile, omit, axis, size, thickness),
+    true,
+  )
   const scale = [1, 1, 1]
   scale[axis] = length
   mesh.scale(...scale)
   mesh.center()
   return mesh
 }
-export function sectionPreview(diameter, profile, omit) {
-  const bits = sectionBits(diameter, profile, omit)
+export function sectionPreview(
+  diameter,
+  profile,
+  omit,
+  size = 1,
+  thickness = 0,
+) {
+  const bits = sectionBits(diameter, profile, omit, 1, size, thickness)
+  const cells = new Set()
+  for (let x = 0; x < diameter; x++)
+    for (let z = 0; z < diameter; z++) {
+      if (bitAt(bits, x, 0, z) != null) cells.add(x * diameter + z)
+    }
   const mesh = geometry(bits, true)
   const { position, normal } = mesh.attributes
   const triangles = []
@@ -55,5 +95,5 @@ export function sectionPreview(diameter, profile, omit) {
         [0, 1, 2].map((j) => [position.getX(i + j), position.getZ(i + j)]),
       )
   mesh.dispose()
-  return { bits, triangles, count: position.count / 3 }
+  return { bits, cells, triangles, count: position.count / 3 }
 }

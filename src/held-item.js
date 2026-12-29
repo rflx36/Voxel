@@ -232,7 +232,15 @@ export class HeldItem {
     if (s.cylinder) {
       const round = resolvedRound(s.round, s.size)
       const { diameter, profile, length, axis } = round
-      const id = [diameter, profile, length, axis, ...s.round.omit].join()
+      const id = [
+        diameter,
+        profile,
+        length,
+        axis,
+        round.size,
+        round.thickness,
+        ...s.round.omit,
+      ].join()
       if (id !== this.roundId) {
         this.roundGeometry?.dispose()
         const geo = sectionMesh(round)

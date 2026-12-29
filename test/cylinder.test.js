@@ -233,6 +233,113 @@ test('invalid diameters, lengths, masks, and locked groups are rejected', () => 
   scene.doc.groups[0].locked = true
   assert.throws(() => execute(scene, [place]), /locked/)
 })
+test('a pipe stacks without interior caps on every axis, and the wall stays in physical bits', () => {
+  for (const [id, profile] of profiles.entries()) {
+    const points = profilePoints(8, id)
+    const outer = points.reduce((sum, [x, y], i) => {
+      const [a, b] = points[(i + 1) % points.length]
+      return sum + (x * b - y * a) / 2
+    }, 0)
+    for (const [axisIndex, axis] of ['x', 'y', 'z'].entries())
+      for (const thickness of [1, 2, 3]) {
+        const count = [1, 1, 1]
+        count[axisIndex] = 2
+        const g = build({
+          op: 'fill',
+          at: [-4, -4, -4],
+          axis,
+          diameter: 4,
+          size: 2,
+          profile,
+          hollow: true,
+          thickness,
+          count,
+        })
+        const roundTrip = load(save({ name: 'Pipe', groups: [g] }, 0)).groups[0]
+        const { tris, volume } = measure(roundTrip)
+        const ratio = (8 - 2 * thickness) / 8
+        assert.ok(Math.abs(volume - 4 * outer * (1 - ratio ** 2)) < 1e-4)
+        assert.equal(tris, points.length * 8)
+        const preview = sectionPreview(4, id, [], 2, thickness)
+        assert.equal(preview.count, tris)
+        assert.equal(preview.triangles.length, points.length * 2)
+        // A two-bit bore can pass through partially occupied cells.
+        const eye = new Vector3().setComponent(axisIndex, 2)
+        const dir = new Vector3().setComponent(axisIndex, -1)
+        const mesh = new Mesh(geometry(roundTrip.bits, true))
+        assert.equal(new Raycaster(eye, dir).intersectObject(mesh).length, 0)
+        mesh.geometry.dispose()
+      }
+  }
+})
+test('hollow rings support one-bit openings, rotation, cut cells and a preserved core', () => {
+  const circle = { shape: 'circle', diameter: 3, hollow: true }
+  assert.equal(measure(build(circle)).tris, 64)
+  const mask = [[0, 1]]
+  const g = build({
+    ...circle,
+    size: 4,
+    thickness: 1,
+    omit: mask,
+    rotation: [90, 0, 0],
+  })
+  assert.equal(measure(g).tris, sectionPreview(3, 3, mask, 4, 1).count)
+  assert.equal(bitAt(g.bits, 0, 6, 2), undefined)
+  const center = build(
+    { at: [3, 0, 3], shape: 'cube', size: 1, color: '#ae4455' },
+    { ...place, diameter: 8, thickness: 1, replace: true },
+  )
+  assert.equal(bitAt(center.bits, 3, 0, 3), 0xae4455)
+  assert.deepEqual(
+    measure(build({ diameter: 4, hollow: true })),
+    measure(build({ diameter: 4, thickness: 1 })),
+  )
+  for (const opts of [
+    { diameter: 2, hollow: true },
+    { diameter: 4, thickness: 2 },
+    { thickness: 0 },
+    { thickness: 1.5 },
+    { hollow: false, thickness: 1 },
+    { shape: 'cube', hollow: true },
+  ]) {
+    assert.throws(() => build(opts))
+  }
+})
+test('pipe cap alignment and outline follow the rim even when the pointer is off center', () => {
+  const current = build({ diameter: 3, size: 4, hollow: true, thickness: 2 })
+  const root = new Group()
+  const mesh = new Mesh(geometry(current.bits, true))
+  mesh.userData.index = 0
+  root.add(mesh)
+  root.updateMatrixWorld()
+  const state = {
+    current,
+    groups: [current],
+    active: 0,
+    cylinder: true,
+    fly: false,
+    size: 4,
+    round: {
+      diameter: 3,
+      axis: 1,
+      length: 1,
+      profile: 3,
+      omit: [],
+      thickness: 2,
+      hollow: true,
+    },
+  }
+  const hit = surfaceHit(
+    new Raycaster(new Vector3(1.5, 10, 6), new Vector3(0, -1, 0)),
+    [root],
+    { visible: false },
+    state,
+    0,
+  )
+  assert.deepEqual(hit.base, [0, 4, 0])
+  assert.equal(traceTarget(hit.target).length, 2 * 16 * 6)
+  mesh.geometry.dispose()
+})
 test('the pipe example exports as one optimized hollow cylinder', async () => {
   const input = JSON.parse(
     readFileSync(new URL('../examples/pipe.json', import.meta.url)),
@@ -243,7 +350,7 @@ test('the pipe example exports as one optimized hollow cylinder', async () => {
     describe(scene, { points: [[1, 0, 0]] }).samples[0].shape,
     'cylinder',
   )
-  assert.equal(measure(g).tris, 48)
+  assert.equal(measure(g).tris, 64)
   const bytes = Buffer.from(await exportModel([g]))
   const glb = JSON.parse(
     bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)),
@@ -251,6 +358,6 @@ test('the pipe example exports as one optimized hollow cylinder', async () => {
   const prim = glb.meshes[0].primitives[0]
   assert.equal(
     glb.accessors[prim.indices ?? prim.attributes.POSITION].count,
-    144,
+    192,
   )
 })

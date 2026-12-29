@@ -68,6 +68,8 @@ Aim near the high end of an intact matching incline to raise it or near the low 
 
 Press **V**. In free cursor mode, click the profile name above the hotbar. Set a **2–24 cell** diameter with the slider or comma and period. **High** automatically uses the magnifier’s 16-sided sloped rim at 6 bits across or wider. Below 6 bits it uses an octagon. A 3-cell stamp at 2 bits per cell reaches the threshold. Choose Diamond, Bevel or Octagon to keep a simpler shape at any size. The large grid shows the actual cap triangles. Click a cell to cut or restore it along the entire length. The triangle count covers the full isolated stamp. Choose another profile or diameter to reset the cuts.
 
+Enable **Hollow** for an open pipe or ring. Set **Wall** with the slider or use **− / +** to change it one bit at a time. The inner diameter is the outer diameter minus twice the wall thickness. A 6-bit pipe with 1-bit walls has a 4-bit opening. Wall thickness stays in bits as you resize. The picker keeps at least 1 bit open and increases a 2-bit diameter to 3 when needed. The cut grid, placement outline, held brush and right-click carving all follow the ring.
+
 **Q / E** scale each cell and the length step together. A 3×3 profile at 2 bits spans 6 bits. Length 1 makes a disk. Raise **L** up to 16 steps for a cylinder. **R** changes its axis. Aim at a matching cap to extend a pipe in the same group. Hold Shift to bypass cap alignment. Right-click in flight to cut a matching profile. Select **2** for individual square cuts. Check the merged triangles in **Clay + Wire**.
 
 ## Building and transforms
@@ -134,17 +136,18 @@ Use XYZ arrays with Y up and 16 bits per block. Geometry uses local integer coor
 
 ### Round pieces
 
-Try the [copper pipe](examples/pipe.json) or [profile study](examples/cylinders.json). The pipe stacks three sections, each 6 bits wide and 8 bits tall. The 2×2-bit square opening runs through all three.
+Try the [copper pipe](examples/pipe.json) or [profile study](examples/cylinders.json). The pipe stacks three sections, each 6 bits wide and 8 bits tall. The 4-bit octagonal opening runs through all three.
 
 ```json
 [
   {"op":"group.create","name":"Copper pipe","position":[32,0,0]},
-  {"op":"fill","shape":"cylinder","at":[0,0,0],"axis":"y","diameter":3,"profile":"octagon","size":2,"length":4,"omit":[[1,1]],"count":[1,3,1],"color":"#c57448"}
+  {"op":"fill","shape":"cylinder","at":[0,0,0],"axis":"y","diameter":3,"profile":"octagon","size":2,"length":4,"hollow":true,"thickness":1,"count":[1,3,1],"color":"#c57448"}
 ]
 ```
 
 - `diameter` is 2–24 cells, default 2. `profile` accepts `diamond`, `bevel`, `octagon` or `high` (default). High uses 16 sides when `diameter × size` reaches 6 bits and 8 below that. `axis` defaults to `y`.
 - A `circle` is one cell deep. A `cylinder` accepts `length` in cells, default 1 and maximum 1,024 bits after scaling. Use `count` with `fill` to tile the final bounding box in XYZ.
+- Use `"hollow":true` with `place` or `fill` for circles and cylinders. `thickness` is a positive whole number of bits, default 1. Specifying thickness implies hollow. A pipe at size 1 defaults to 3 cells across. Commands reject walls that close the opening. The center remains untouched even with `replace:true`.
 - `omit` skips zero-based cell pairs along the whole length. Read pairs as YZ for X, XZ for Y or XY for Z, starting at the minimum corner before rotation. Piece rotation turns the mask with the axis. Use `delete` for a cut of limited depth.
 
 Piece `rotation` uses 90° steps in X, Y, Z order, like the editor's X, R and Z keys. The default wedge slopes down toward +X. A Y turn of 90° changes downhill to +Z. The default corner wedge also slopes toward −Z. Cubes are symmetric. Commands place exact tiles at the supplied coordinates, independent of camera, support and hotbar stacking.

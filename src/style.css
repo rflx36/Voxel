@@ -1269,6 +1269,99 @@ input[type='color'] {
   text-align: right;
   color: #9edfd6;
 }
+.pipeOptions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  background: #14151b;
+  border-radius: 9px;
+  padding: 5px 8px;
+  margin-top: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.pipeOptions > span {
+  color: #babdc9;
+}
+.pipeOptions label {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+.pipeOptions input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  accent-color: #9edfd6;
+  cursor: pointer;
+}
+.pipeOptions .pipeToggle {
+  padding: 5px 7px;
+  text-align: left;
+  font-weight: 600;
+}
+.pipeToggle span {
+  width: 22px;
+  height: 13px;
+  background: #555865;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+.pipeToggle span:after {
+  content: '';
+  background: #eee;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.pipeOptions .pipeToggle[aria-pressed='true'] {
+  color: #9edfd6;
+  background: #9edfd616;
+}
+.pipeToggle[aria-pressed='true'] span {
+  background: #9edfd6;
+  justify-content: flex-end;
+}
+.pipeToggle[aria-pressed='true'] span:after {
+  background: #15161e;
+}
+.wallStep {
+  gap: 2px;
+}
+.wallStep button {
+  padding: 4px;
+}
+.wallStep button svg {
+  width: 14px;
+  height: 14px;
+}
+.wallStep span {
+  min-width: 45px;
+  text-align: center;
+}
+.pipeOptions .boreSize {
+  color: #9edfd6;
+  padding-left: 8px;
+  border-left: 1px solid #ffffff25;
+}
+@media (max-width: 460px) {
+  .pipeOptions {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .pipeOptions label {
+    order: 1;
+    flex-basis: 100%;
+    padding: 2px 5px;
+  }
+  .pipeOptions .boreSize {
+    margin-left: auto;
+  }
+}
 .cylConfig {
   display: flex;
   align-items: stretch;

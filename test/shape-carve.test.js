@@ -222,6 +222,44 @@ test('a 2x2 octagonal bore preserves fractional corners, optimizes its walls and
     132,
   )
 })
+test('a hollow right-click removes only the wall and saves the remaining core', () => {
+  for (const profile of [0, 1, 2, 3]) {
+    const round = {
+      axis: 1,
+      diameter: 4,
+      length: 4,
+      omit: [],
+      profile,
+      thickness: 1,
+      hollow: true,
+    }
+    const { s, click } = fixture(cube(8), { size: 2, cylinder: true, round })
+    const hit = click([4.2, 10, 4.2], [0, -1, 0])
+    const pipe = brush(new Map(), hit.base, 2, tint, 'Place', null, {
+      cylinder: hit.cylinder,
+      extent: hit.cylinder.dims,
+    })
+    const restored = load(save(s.doc, 0)).groups[0].bits
+    near(measure(restored).volume + measure(pipe).volume, 512)
+    assert.equal(bitAt(restored, 4, 4, 4), tint)
+    const erased = brush(pipe, hit.base, 2, 0, 'Carve', null, {
+      cylinder: hit.cylinder,
+      extent: hit.cylinder.dims,
+    })
+    assert.equal(erased.size, 0)
+  }
+})
+test('the picker retains thickness while scaling and limits it to keep the pipe open', () => {
+  const { s } = fixture(cube(1), { cylinder: true })
+  s.setRound({ hollow: true })
+  assert.equal(s.round.diameter, 3)
+  s.setSize(4)
+  s.setRound({ thickness: 3 })
+  s.sizeBy(1)
+  assert.equal(s.round.thickness, 3)
+  s.setSize(1)
+  assert.equal(s.round.thickness, 1)
+})
 test('crossing wedge cuts and carving into a placed wedge preserve the intersection', () => {
   const cut = (bits, id) =>
     brush(bits, [0, 0, 0], 1, tint, 'Carve', [0, 0, 0, 1, 1, id])

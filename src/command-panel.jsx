@@ -119,8 +119,9 @@ export function CommandPanel({ s }) {
             bit). Choose axis x, y or z and profile diamond, bevel, octagon or
             high. High is the default. It uses 16 sides from 6 bits across and 8
             sides below that. Circle is one layer. Cylinder takes length in
-            steps. To make a pipe, use diameter 3 and omit [[1,1]]. Coordinates
-            start at zero on the YZ, XZ or XY grid respectively.
+            steps. For a pipe set hollow to true and thickness to the wall width
+            in bits (default 1). Inner diameter must be at least 1 bit. Optional
+            omit pairs start at zero on the YZ, XZ or XY grid respectively.
           </p>
           <p>
             <b>delete · paint</b> — Use at and extent [width,height,depth] in

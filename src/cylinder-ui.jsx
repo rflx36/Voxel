@@ -2,18 +2,26 @@ import React, { useMemo } from 'react'
 import { ChevronUp, Minus, Plus, RotateCcw, X } from 'lucide-react'
 import {
   profilePoints,
+  rimPoints,
+  maxThickness,
   crossAxes,
   resolveProfile,
   maxDiameter,
 } from './cylinder.js'
 import { sectionPreview } from './cross-section.js'
-import { bitAt, bitCount } from './mesh.js'
 
 const names = ['Diamond', 'Bevel', 'Octagon', 'High']
-function ShapeIcon({ d, p }) {
+function ShapeIcon({ d, p, wall = 0 }) {
+  const path = (points) => 'M' + points.join('L') + 'Z'
   return (
     <svg aria-hidden="true" viewBox={`-0.15 -0.15 ${d + 0.3} ${d + 0.3}`}>
-      <polygon points={profilePoints(d, p).join(' ')} fill="currentColor" />
+      <path
+        d={
+          path(profilePoints(d, p)) + (wall ? path(rimPoints(d, p, wall)) : '')
+        }
+        fillRule="evenodd"
+        fill="currentColor"
+      />
       {Array.from({ length: d - 1 }, (_, i) => i + 1).map((i) => (
         <path
           key={i}
@@ -28,12 +36,16 @@ function ShapeIcon({ d, p }) {
 function Grid({ s }) {
   const { diameter: d, profile, omit, axis } = s.round
   const p = resolveProfile(d * s.size, profile)
-  const { triangles, count, bits } = useMemo(
-    () => sectionPreview(d, p, omit),
-    [d, p, omit],
+  const t = s.round.hollow ? s.round.thickness : 0
+  const full = useMemo(
+    () => sectionPreview(d, p, [], s.size, t),
+    [d, p, s.size, t],
+  )
+  const { triangles, count, cells } = useMemo(
+    () => (omit.length ? sectionPreview(d, p, omit, s.size, t) : full),
+    [d, p, omit, s.size, t, full],
   )
   const axes = crossAxes[axis]
-  const full = useMemo(() => sectionPreview(d, p, []).bits, [d, p])
   const labels = axes.map((i) => 'XYZ'[i])
   return (
     <div className="cutPane">
@@ -71,7 +83,7 @@ function Grid({ s }) {
               title={(out ? 'Restore ' : 'Cut ') + title}
               aria-label={(out ? 'Restore ' : 'Cut ') + title}
               disabled={
-                bitAt(full, a, 0, b) == null || (!out && bitCount(bits) === 1)
+                !out && (!full.cells.has(a * d + b) || cells.size === 1)
               }
               className={out ? 'hole' : ''}
               onClick={() => {
@@ -94,6 +106,10 @@ function Grid({ s }) {
 
 export function CylinderControls({ s }) {
   const { diameter: d, axis, length, profile: p, omit } = s.round
+  const { hollow, thickness } = s.round
+  const width = d * s.size,
+    limit = maxThickness(width)
+  const minimum = hollow && s.size === 1 ? 3 : 2
   const actual = resolveProfile(d * s.size, p)
   const first = Math.min(maxDiameter - 3, Math.max(2, d - 2))
   const columns = Array.from({ length: 4 }, (_, i) => first + i)
@@ -108,8 +124,15 @@ export function CylinderControls({ s }) {
         title="Cylinder profiles and cut cells"
         onClick={close}
       >
-        <ShapeIcon d={d} p={actual} />
-        {p === 3 ? (actual === 3 ? '16 sides' : '8 sides') : names[p]} · {d}×{d}
+        <ShapeIcon d={d} p={actual} wall={hollow ? thickness / s.size : 0} />
+        {hollow
+          ? 'Pipe'
+          : p === 3
+            ? actual === 3
+              ? '16 sides'
+              : '8 sides'
+            : names[p]}{' '}
+        · {d}×{d}
         {omit.length ? ' *' : ''} <ChevronUp />
       </button>
       <button
@@ -157,13 +180,65 @@ export function CylinderControls({ s }) {
             <input
               type="range"
               aria-label="Cylinder diameter"
-              min={2}
+              min={minimum}
               max={maxDiameter}
               value={d}
               onChange={(e) => s.setRound({ diameter: Number(e.target.value) })}
             />
             <span>{d} cells</span>
           </label>
+          <div className="pipeOptions">
+            <button
+              className="pipeToggle"
+              aria-pressed={hollow}
+              onClick={() => s.setRound({ hollow: !hollow })}
+            >
+              <span />
+              Hollow
+            </button>
+            {hollow ? (
+              <>
+                <label>
+                  Wall
+                  <input
+                    type="range"
+                    aria-label="Wall thickness in bits"
+                    min={1}
+                    max={Math.max(1, limit)}
+                    disabled={limit === 1}
+                    value={thickness}
+                    onChange={(e) =>
+                      s.setRound({ thickness: Number(e.target.value) })
+                    }
+                  />
+                </label>
+                <div className="row wallStep">
+                  <button
+                    disabled={thickness <= 1}
+                    aria-label="Thin wall by one bit"
+                    onClick={() => s.setRound({ thickness: thickness - 1 })}
+                  >
+                    <Minus />
+                  </button>
+                  <span>
+                    {thickness} {thickness === 1 ? 'bit' : 'bits'}
+                  </span>
+                  <button
+                    disabled={thickness >= limit}
+                    aria-label="Thicken wall by one bit"
+                    onClick={() => s.setRound({ thickness: thickness + 1 })}
+                  >
+                    <Plus />
+                  </button>
+                </div>
+                <span className="boreSize">
+                  Inner Ø {width - 2 * thickness}
+                </span>
+              </>
+            ) : (
+              <span>Open the center to make a pipe.</span>
+            )}
+          </div>
           <div className="cylConfig">
             <div className="profileGrid">
               <span>Profile</span>
@@ -187,10 +262,20 @@ export function CylinderControls({ s }) {
                         ' sides'
                       }
                       aria-label={name + ' ' + n + ' by ' + n}
+                      disabled={n < minimum}
                       aria-pressed={j === p && n === d}
                       onClick={() => s.setRound({ diameter: n, profile: j })}
                     >
-                      <ShapeIcon d={n} p={resolveProfile(n * s.size, j)} />
+                      <ShapeIcon
+                        d={n}
+                        p={resolveProfile(n * s.size, j)}
+                        wall={
+                          hollow
+                            ? Math.min(maxThickness(n * s.size), thickness) /
+                              s.size
+                            : 0
+                        }
+                      />
                     </button>
                   ))}
                 </React.Fragment>

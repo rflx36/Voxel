@@ -122,6 +122,7 @@ test('each size step scales horizontal, vertical and diagonal travel even mid-fl
         tool: 0,
         refresh() {},
         sizeBy: Studio.prototype.sizeBy,
+        setSize: Studio.prototype.setSize,
       }
       const target = new Vector3()
       const camera = {

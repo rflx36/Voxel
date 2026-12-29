@@ -43,6 +43,8 @@ tool(
       'Inspect first. Send commands with dryRun:true, then repeat with dryRun:false and expectedRevision from the check. Overlaps require replace:true. Wedges clear their entire box. Round shapes overwrite occupied cells in their footprint only. Locked groups cannot be changed. Edits on groups with an edited mesh affect the live voxel layer only.',
     cylinders:
       'Use shape circle for a single layer or cylinder for length in steps. Diameter 2–24 steps, size 1/2/4/8/16 bits, axis x/y/z, profile diamond/bevel/octagon/high. Defaults are diameter 2, size 1, length 1, Y, high. High uses 16 sloped sides if diameter times size is at least 6 bits, otherwise 8. Omit zero-based [u,v] cells along the full length before rotation (YZ for X, XZ for Y, XY for Z). Omitted cells stay untouched.',
+    pipes:
+      'Use hollow:true with shape cylinder or circle in place or fill. Set thickness in whole bits (default 1). The bore follows the outer profile, with diameter * size - 2 * thickness bits of clearance. Leave at least 1 bit open. At size 1 the hollow diameter defaults to 3. Omitted cells and the open center are preserved even when replacing.',
     pipeExample,
     example,
   }),

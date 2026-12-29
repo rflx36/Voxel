@@ -1,4 +1,5 @@
 import { isCylinder, validCylinder } from './cylinder.js'
+import { pipeAt, carveWall } from './pipe.js'
 import { subtractCut } from './ramp-mesh.js'
 import { validSurface } from './surface.js'
 import { coverage, dimensions, orientations } from './ramp.js'
@@ -80,6 +81,8 @@ export function brush(
         const shape = piece ? coverage(piece, x, y, z) : 0
         // The bounding box outside the polygon is not part of the brush.
         if (piece && !shape && (carving || round)) continue
+        const wall = round?.thickness ? pipeAt(piece, x, y, z) : undefined
+        if (wall === null) continue
         if (round && !carving && region.keepOccupied && old !== EMPTY) continue
         if (region && mode === 'Place' && !region.replace && old !== EMPTY)
           throw Error(
@@ -98,16 +101,15 @@ export function brush(
         }
         let value = carving || (piece && !shape) ? EMPTY : color
         if (cuts && mode !== 'Paint') {
-          if (carving && shape === 1) {
+          if (wall && !carving) {
+            cuts.set(id * 8 + slot, shape === 1 ? wall.both : wall.inner)
+          } else if (carving && (shape === 1 || wall)) {
             if (!differences.has(piece)) differences.set(piece, new Map())
             const index = id * 8 + slot
             const previous = cuts.get(index)
-            const remainder = subtractCut(
-              previous,
-              piece,
-              [x, y, z],
-              differences.get(piece),
-            )
+            const remainder = wall
+              ? carveWall(wall, shape, previous, [x, y, z])
+              : subtractCut(previous, piece, [x, y, z], differences.get(piece))
             if (remainder === previous) continue
             if (remainder) {
               cuts.set(index, remainder)

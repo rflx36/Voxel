@@ -3,7 +3,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { clip, square, sidePatch, inclinePatch } from './ramp-mesh.js'
-import { profilePoints, crossAxes } from './cylinder.js'
+import { profilePoints, crossAxes, rimPoints } from './cylinder.js'
 import { sectionPreview } from './cross-section.js'
 import { rampPlanes } from './ramp.js'
 
@@ -86,7 +86,7 @@ export function traceTarget(target) {
     target
   if (target.cylinder) {
     const [diameter, length, along, profile] = target.cylinder.params
-    const { skip, diameter: d } = target.cylinder
+    const { skip, diameter: d, thickness, size } = target.cylinder
     const [u, v] = crossAxes[along]
     const lift = ([x, y]) => {
       const p = []
@@ -98,7 +98,7 @@ export function traceTarget(target) {
     let ring, points
     if (skip.size) {
       const omit = [...skip].map((i) => [Math.floor(i / d), i % d])
-      const { triangles } = sectionPreview(d, profile, omit)
+      const { triangles } = sectionPreview(d, profile, omit, size, thickness)
       const edges = new Map()
       for (const tri of triangles)
         for (let i = 0; i < 3; i++) {
@@ -112,6 +112,12 @@ export function traceTarget(target) {
     } else {
       ring = profilePoints(d, profile).map(lift)
       points = ring.flatMap((p, i) => [...p, ...ring[(i + 1) % ring.length]])
+      if (thickness) {
+        const bore = rimPoints(d, profile, thickness / size).map(lift)
+        points.push(
+          ...bore.flatMap((p, i) => [...p, ...bore[(i + 1) % bore.length]]),
+        )
+      }
     }
     if (along !== axis) {
       // Two rails indicate the full length when the cap is edge-on.

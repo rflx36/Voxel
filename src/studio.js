@@ -1,3 +1,5 @@
+import { maxThickness, resolvedRound } from './cylinder.js'
+import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
 import { Vector3 } from 'three'
 import { CHECKER } from './checker.js'
@@ -48,7 +50,15 @@ export class Studio {
   active = 0
   tool = 0
   cylinder = false
-  round = { diameter: 2, axis: 1, profile: 3, length: 1, omit: [] }
+  round = {
+    diameter: 2,
+    axis: 1,
+    profile: 3,
+    length: 1,
+    omit: [],
+    hollow: false,
+    thickness: 1,
+  }
   slope = false
   separateSlope = false
   direction = 0
@@ -204,6 +214,32 @@ export class Studio {
     this.direction = rotateWedge(this.direction, axis)
     this.refresh()
   }
+  fitWall() {
+    const r = this.round
+    if (!r.hollow) return
+    if (r.diameter * this.size < 3) {
+      r.diameter = 3
+      r.omit = []
+    }
+    r.thickness = Math.min(
+      r.thickness ?? 1,
+      maxThickness(r.diameter * this.size),
+    )
+    if (r.omit.length) {
+      const { profile } = resolvedRound(r, this.size)
+      if (
+        !sectionBits(
+          r.diameter,
+          profile,
+          r.omit,
+          r.axis,
+          this.size,
+          r.thickness,
+        ).size
+      )
+        r.omit = []
+    }
+  }
   setRound(patch) {
     if (
       (patch.diameter != null && patch.diameter !== this.round.diameter) ||
@@ -211,12 +247,14 @@ export class Studio {
     )
       this.round.omit = []
     Object.assign(this.round, patch)
+    if (!patch.omit) this.fitWall()
     if (this.view) this.view.pressed = null
     this.refresh()
   }
   setTool(index) {
     if (this.editor) this.editor.kind = ''
     this.cylinder = index === 10
+    if (this.cylinder) this.fitWall()
     this.slope = index === 8 || index === 9
     if (this.slope)
       this.direction =
@@ -237,9 +275,13 @@ export class Studio {
   sizeBy(d) {
     const next = Math.min(BLOCK, Math.max(1, this.size * 2 ** d))
     if (next === this.size) return
-    this.size = next
-    this.refresh()
+    this.setSize(next)
     if (this.tool >= 3) this.toast(next === 1 ? '1 bit' : next + ' bits')
+  }
+  setSize(size) {
+    this.size = size
+    if (this.cylinder) this.fitWall()
+    this.refresh()
   }
   selectMode(i) {
     this.mode = i

@@ -1,7 +1,12 @@
 import { Vector3, Quaternion, Matrix4 } from 'three'
 import { pickedPaint } from './paint.js'
 import { liveBits } from './project.js'
-import { isCylinder, cylinderSpec, resolvedRound } from './cylinder.js'
+import {
+  isCylinder,
+  cylinderSpec,
+  resolvedRound,
+  cylinderAtCut,
+} from './cylinder.js'
 import { sectionInsets } from './cross-section.js'
 import { planSlope } from './slope-placement.js'
 import {
@@ -38,7 +43,7 @@ function matchingCap(bits, cell, axis, params) {
     ]) {
       p[a] = cell[a] + dx * d
       p[b] = cell[b] + dy * d
-      const cut = cutAt(bits, ...p)
+      const cut = cylinderAtCut(cutAt(bits, ...p))
       if (
         isCylinder(cut) &&
         cut[5] === axis &&
@@ -227,7 +232,15 @@ export function surfaceHit(
   if ((tool === 0 || shapedCarve) && s.cylinder) {
     const round = resolvedRound(s.round, w)
     const { diameter, axis: along, profile, length } = round
-    cylinder = cylinderSpec(w, diameter, along, profile, length, s.round.omit)
+    cylinder = cylinderSpec(
+      w,
+      diameter,
+      along,
+      profile,
+      length,
+      round.omit,
+      round.thickness,
+    )
     const { dims, params } = cylinder
     const cap =
       (axis === along || shapedCarve) &&

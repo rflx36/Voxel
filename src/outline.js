@@ -244,14 +244,19 @@ export class BrushOutline extends LineSegments2 {
     this.material = this.placement
     const { frame, geometry, triangle, axis, plane, shear, drive, start, w } =
       target
-    const center = start.map(
-      (x, i) =>
-        x + (target.slopeDims?.[i] ?? target.cylinder?.dims[i] ?? w) / 2,
-    )
+    const center = start.map((x, i) => x + (target.cylinder?.dims[i] ?? w) / 2)
     if (geometry) center[axis] = plane + (shear ? center[drive] * shear : 0)
     cursor.position.fromArray(center).applyMatrix4(frame)
-    if (target.slopeDims) cursor.scale.fromArray(target.slopeDims)
-    else cursor.scale.setScalar(target.cylinder?.params[0] ?? w)
+    cursor.scale.setScalar(target.cylinder?.params[0] ?? w)
+    if (target.fragment) {
+      if (this.last?.fragment !== target.fragment) {
+        this.patch?.dispose()
+        this.patch = edges(target.fragment)
+        this.last = { fragment: target.fragment }
+      }
+      this.geometry = this.patch
+      return true
+    }
     const key = geometry
       ? [triangle, axis, ...center, start[axis], w].join()
       : [

@@ -1,4 +1,4 @@
-import { pickShape } from './pick-shape.js'
+import { pickShape, sampleCell } from './pick-shape.js'
 import { fillRegion, fillError } from './fill.js'
 import { maxThickness, resolvedRound } from './cylinder.js'
 import { sectionBits } from './cross-section.js'
@@ -59,7 +59,7 @@ export class Studio {
   fill = false
   sampling = false
   from = null
-  slopeShape = null
+  fragment = null
   cylinder = false
   round = {
     diameter: 2,
@@ -250,7 +250,10 @@ export class Studio {
     this.change({ ...this.doc, groups })
   }
   turnSlope(axis = 1) {
-    this.direction = rotateWedge(this.direction, axis)
+    const before = this.direction
+    this.direction = rotateWedge(before, axis)
+    if (this.slope)
+      this.view?.held?.rotationPreview.turn(before, this.direction, axis)
     this.refresh()
   }
   fitWall() {
@@ -294,27 +297,16 @@ export class Studio {
   copyShape(hit) {
     if (!hit || hit.manual || !hit.cell)
       return this.toast('Aim at a voxel shape')
-    const brush = pickShape(liveBits(this.groups[hit.index]), hit.cell)
-    if (!brush) return this.toast('No voxel shape here')
-    this.size = brush.size
-    if (brush.round) this.round = brush.round
-    this.setTool(brush.slot)
-    if (brush.direction != null) {
-      this.direction = brush.direction
-      if (brush.slopeShape[1] !== brush.size || brush.slopeShape.length > 3)
-        this.slopeShape = brush.slopeShape
-    }
-    this.refresh()
-    const name = { 0: 'Block', 8: 'Slope', 9: 'Corner wedge', 10: 'Cylinder' }[
-      brush.slot
-    ]
+    const copy = pickShape(
+      liveBits(this.groups[hit.index]),
+      hit.cell,
+      this.size,
+      hit.base,
+    )
+    if (!copy) return this.toast('No voxel shape here')
+    this.setTool(0, copy)
     this.toast(
-      'Copied ' +
-        name +
-        ' · ' +
-        brush.size +
-        ' bit' +
-        (brush.size === 1 ? '' : 's'),
+      'Copied cell · ' + this.size + (this.size === 1 ? ' bit' : ' bits'),
     )
   }
   fillClick(to, remove, eye) {
@@ -336,9 +328,9 @@ export class Studio {
     }
     return changed
   }
-  setTool(index) {
+  setTool(index, fragment = null) {
     this.from = null
-    this.slopeShape = null
+    this.fragment = fragment
     this.fill = index === 11
     if (this.editor) this.editor.kind = ''
     this.cylinder = index === 10
@@ -370,7 +362,7 @@ export class Studio {
   setSize(size) {
     if (size !== this.size) {
       this.from = null
-      this.slopeShape = null
+      this.fragment = null
     }
     this.size = size
     if (this.cylinder) this.fitWall()
@@ -387,7 +379,7 @@ export class Studio {
     this.menu = ''
     this.tool = 0
     this.fill = false
-    this.slopeShape = null
+    this.fragment = null
     this.slope = false
     this.cylinder = false
     this.size = BLOCK
@@ -439,7 +431,7 @@ export class Studio {
     this.focused = false
     this.menu = child ? 'groups' : ''
     this.fill = false
-    this.slopeShape = null
+    this.fragment = null
     this.slope = false
     this.cylinder = false
     this.tool = copy ? 5 : 0
@@ -536,15 +528,20 @@ export class Studio {
       this.color,
       tools[tool],
       tool <= 1 ? hit.ramp : null,
-      hit.extent
-        ? { extent: hit.extent, keepOccupied: true }
-        : tool <= 1 && hit.cylinder
-          ? {
-              extent: hit.cylinder.dims,
-              cylinder: hit.cylinder,
-              keepOccupied: tool === 0,
-            }
-          : null,
+      tool <= 1 && this.fragment?.mesh
+        ? {
+            sample: sampleCell(this.fragment.bits, [0, 0, 0], base),
+            keepOccupied: true,
+          }
+        : hit.extent
+          ? { extent: hit.extent, keepOccupied: true }
+          : tool <= 1 && hit.cylinder
+            ? {
+                extent: hit.cylinder.dims,
+                cylinder: hit.cylinder,
+                keepOccupied: tool === 0,
+              }
+            : null,
     )
     if (bits === current) return false
     if (

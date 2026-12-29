@@ -231,6 +231,12 @@ export class View {
       if (this.keys.size) this.move(dt)
       this.repeatEdit(now)
       if (this.held.update(s, now, dt, this.keys.size > 0)) this.dirty = true
+      const preview = this.held.rotationPreview
+      if (preview.update(now)) {
+        if (!s.slope || s.direction !== preview.direction || s.editor.enabled)
+          preview.visible = false
+        this.dirty = true
+      }
       const cycling = this.cursor.visible && outline.animate(now)
       if (this.dirty) this.draw()
       else if (cycling) {
@@ -556,7 +562,15 @@ export class View {
     this.renderer.render(this.scene, cam)
     this.daylight.visible = true
     this.scene.fog = this.daylight.fog
-    if (!clean && s.fly && !s.hideItem) this.held.draw(this.renderer)
+    if (!clean) {
+      const preview = this.held.rotationPreview
+      if (preview.visible) {
+        preview.pivot.quaternion.copy(cam.quaternion).invert()
+        if (this.cursor.visible)
+          preview.pivot.quaternion.multiply(this.cursor.quaternion)
+      }
+      this.held.draw(this.renderer)
+    }
     const inv = cam.quaternion.clone().invert()
     document.querySelectorAll('[data-axis]').forEach((el) => {
       const i = Number(el.dataset.axis)

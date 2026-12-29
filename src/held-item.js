@@ -1,7 +1,8 @@
+import { RotationPreview } from './rotation-preview.js'
 import * as T from 'three'
 import { resolvedRound } from './cylinder.js'
 import { sectionMesh } from './cross-section.js'
-import { wedge, orientations, dimensions } from './ramp.js'
+import { wedge, orientations } from './ramp.js'
 import { CHECKER, checker, mapBrush } from './checker.js'
 
 // A small camera-space scene, independent of the editable world and its lights.
@@ -156,6 +157,7 @@ export class HeldItem {
   checked = new T.MeshLambertMaterial({ map: checker })
   box = cube.clone()
   wedges = orientations.map((_, id) => wedge(id))
+  rotationPreview = new RotationPreview(this.wedges)
   block = new T.Mesh(this.box, this.solid)
   rest = palm()
   fist = grip()
@@ -171,6 +173,7 @@ export class HeldItem {
     rim.position.set(0.8, 1, -1)
     this.scene.add(
       this.hand,
+      this.rotationPreview,
       key,
       rim,
       new T.HemisphereLight(0xfffaff, 0xb7adce, 1.57),
@@ -187,6 +190,10 @@ export class HeldItem {
   }
   resize(width, height) {
     this.width = width
+    this.rotationPreview.position.set(width / 2, height / 2, 0)
+    this.rotationPreview.scale.setScalar(
+      Math.min(76, width * 0.16, height * 0.16),
+    )
     const narrow = width <= 720
     this.unit = Math.min(width / (narrow ? 98 : 114), height / 59, 19)
     this.inset = narrow ? 7.35 : width < 1100 ? 9.8 : 11.25
@@ -229,7 +236,12 @@ export class HeldItem {
     this.tools.forEach((m, i) => (m.visible = i === index))
     this.rest.visible = index === 0
     this.shaft.visible = index !== 0
-    if (s.cylinder) {
+    if (this.fragment !== s.fragment?.mesh) {
+      this.fragment?.dispose()
+      this.fragment = s.fragment?.mesh
+    }
+    if (this.fragment) this.block.geometry = this.fragment
+    else if (s.cylinder) {
       const round = resolvedRound(s.round, s.size)
       const { diameter, profile, length, axis } = round
       const id = [
@@ -265,17 +277,6 @@ export class HeldItem {
     }
     this.paint.material.color.setHex(s.color)
     this.block.scale.setScalar(size)
-    if (s.slopeShape) {
-      const dims = dimensions([
-        0,
-        0,
-        0,
-        ...s.slopeShape.slice(0, 2),
-        s.direction,
-        ...s.slopeShape.slice(3),
-      ])
-      this.block.scale.fromArray(dims).multiplyScalar(size / Math.max(...dims))
-    }
     this.block.position.set(-1.6, 1.72 + size * 0.62, -0.5)
     const swing = Math.sin(Math.PI * t) ** 2
     const pick = index === 1
@@ -307,7 +308,7 @@ export class HeldItem {
     return animating || motion
   }
   draw(renderer) {
-    if (!this.hand.visible) return
+    if (!this.hand.visible && !this.rotationPreview.visible) return
     const autoClear = renderer.autoClear
     renderer.autoClear = false
     try {

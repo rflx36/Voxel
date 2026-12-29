@@ -15,6 +15,7 @@ import { brush, group, save, load, blank } from '../src/project.js'
 import { execute } from '../src/commands.js'
 import { geometry, bitCount, bitAt, cutAt } from '../src/mesh.js'
 import { fillCorner, fillRegion, fillError } from '../src/fill.js'
+import { rotateWedge } from '../src/ramp.js'
 import { pickShape } from '../src/pick-shape.js'
 import { surfaceHit } from '../src/placement.js'
 
@@ -63,8 +64,8 @@ test('two-click box spans both endpoints, adds only empty cells, and undoes once
   s.fillClick(endpoint(0, 0, 16), false)
   assert.equal(bitAt(s.current.bits, 0, 0, 0), 0xe1dbd6)
   const copy = load(save(s.doc)).groups[0].bits
-  assert.equal(pickShape(copy, [0, 0, 0]).size, 16)
-  assert.equal(pickShape(copy, [0, 0, 16]).size, 4)
+  assert.equal(bitAt(copy, 0, 0, 0), 0xe1dbd6)
+  assert.equal(bitAt(copy, 0, 0, 16), s.color)
   assert.equal(bitCount(s.current.bits), 4096 + 64)
   clearTimeout(s.saveTimer)
 })
@@ -107,81 +108,200 @@ test('temporary Alt previews pipette immediately and preserves brush on sample',
   assert.ok(held.tools[0].visible)
   assert.equal(s.history.length, 0)
 })
-test('copy reads size from merged cube fills, painted pipe caps, and corner wedges after reopen', () => {
-  const base = { doc: { name: 'Brushes', groups: [group('Test')] }, active: 0 }
-  const data = execute(base, [
-    { op: 'fill', shape: 'cube', at: [0, 0, 0], size: 2, count: [8, 8, 8] },
+function pipeEditor() {
+  const start = { doc: { name: 'Pipe', groups: [group('Test')] }, active: 0 }
+  const { doc } = execute(start, [
     {
       op: 'place',
       shape: 'cylinder',
       axis: 'z',
-      size: 2,
-      diameter: 6,
-      length: 3,
+      size: 1,
+      diameter: 8,
+      length: 4,
       profile: 'high',
-      thickness: 4,
-      omit: [[1, 1]],
-      at: [20, 0, 0],
+      thickness: 1,
+      at: [0, 0, 0],
     },
-    { op: 'paint', at: [26, 1, 0], extent: [1, 1, 1], color: '#123456' },
-    {
-      op: 'place',
-      shape: 'corner_wedge',
-      size: 4,
-      rotation: [0, 90, 0],
-      at: [40, 0, 0],
-    },
+    { op: 'paint', at: [1, 1, 0], extent: [1, 1, 1], color: '#123456' },
   ])
-  const s = editor(load(save(data.doc)))
-  const bits = s.current.bits
-  s.copyShape({ cell: [1, 1, 1], index: 0 })
-  assert.equal(s.size, 2)
-  assert.equal(s.slot, 0)
-  assert.equal(cutAt(bits, 26, 1, 0), undefined)
-  s.copyShape({ cell: [26, 1, 0], index: 0 })
-  assert.equal(s.slot, 10)
-  assert.deepEqual(s.round, {
-    axis: 2,
-    hollow: true,
-    thickness: 4,
-    profile: 3,
-    length: 3,
-    diameter: 6,
-    omit: [[1, 1]],
-  })
-  const r = [...bits.cuts.values()].find((r) => r[0] === 40)
-  for (let x = 40; x < 44; x++)
-    for (let y = 0; y < 4; y++)
-      for (let z = 0; z < 4; z++) {
-        if (bitAt(bits, x, y, z) == null) continue
-        s.copyShape({ index: 0, cell: [x, y, z] })
-        assert.equal(s.slot, 9)
-        assert.equal(s.direction, r[5])
-        assert.equal(s.size, 4)
-      }
-  assert.equal(s.color, 0x12ab34)
-  assert.equal(s.history.length, 0)
+  return editor(load(save(doc)))
+}
+
+test('middle pick isolates single outer, inner and double-cut pipe bits without sampling paint or touching the source', () => {
+  const s = pipeEditor()
+  s.setSize(1)
+  const source = s.current.bits
+  const before = save(s.doc)
+  const held = new HeldItem()
+  held.resize(1280, 720)
+  s.fly = true
+  for (const cell of [
+    [2, 0, 0],
+    [2, 1, 0],
+    [1, 1, 0],
+  ]) {
+    s.setTool(8)
+    s.copyShape({ cell, index: 0 })
+    assert.equal(s.slot, 0)
+    assert.equal(s.size, 1)
+    assert.equal(s.color, 0x12ab34)
+    assert.equal(save(s.doc), before)
+    assert.equal(s.history.length, 0)
+    assert.equal(bitCount(s.fragment.bits), 1)
+    assert.equal(bitAt(s.fragment.bits, 0, 0, 0), 0xffffff)
+    held.update(s, 1, 0, false)
+    assert.equal(held.block.geometry, s.fragment.mesh)
+    const { boundingBox } = s.fragment.mesh
+    assert.ok(boundingBox.min.toArray().every((x) => x >= -0.50001))
+    assert.ok(boundingBox.max.toArray().every((x) => x <= 0.50001))
+    const to = { base: [-5, 7, 10], index: 0 }
+    assert.ok(s.edit(to, 0, false))
+    const copy = load(save(s.doc)).groups[0].bits
+    assert.equal(bitCount(copy), bitCount(source) + 1)
+    assert.equal(bitAt(copy, ...to.base), s.color)
+    const picked = pickShape(copy, to.base, 1)
+    assert.deepEqual(
+      cutAt(picked.bits, 0, 0, 0),
+      cutAt(s.fragment.bits, 0, 0, 0),
+    )
+    assert.deepEqual(
+      picked.mesh.attributes.position.array,
+      s.fragment.mesh.attributes.position.array,
+    )
+    assert.ok(s.edit(to, 1, false))
+    assert.equal(bitCount(s.current.bits), bitCount(source))
+    s.undo()
+    s.undo()
+    assert.equal(s.current.bits, source)
+  }
+  clearTimeout(s.saveTimer)
 })
-test('extended slopes copy from a flat side, including legacy data and exact placement dimensions', () => {
+
+test('larger snapped samples retain gaps, respect occupied bits and reset with brush size or tool', () => {
+  const s = pipeEditor()
+  s.setSize(2)
+  s.copyShape({ cell: [1, 1, 1], index: 0 })
+  assert.equal(bitCount(s.fragment.bits), 6)
+  const to = { index: 0, base: [-2, 0, 0] }
+  assert.ok(s.edit(to, 0, false))
+  assert.equal(bitAt(s.current.bits, -2, 0, 0), undefined)
+  assert.equal(bitAt(s.current.bits, -1, 0, 0), s.color)
+  assert.equal(s.edit(to, 0, false), false)
+  const original = s.fragment.bits
+  s.copyShape({ cell: [-1, 1, 0], index: 0 })
+  assert.deepEqual(s.fragment.bits, original)
+  s.setSize(1)
+  assert.equal(s.fragment, null)
+  s.copyShape({ cell: [1, 1, 0], index: 0 })
+  s.setTool(0)
+  assert.equal(s.fragment, null)
+  clearTimeout(s.saveTimer)
+})
+
+test('picking a flat side of an extended slope copies only the snapped cell and never expands it', () => {
   const ramp = [0, 0, 0, 2, 6, 1, 12, 4]
   const g = group('Slope', brush(new Map(), [0, 0, 0], 2, 0, 'Place', ramp))
-  const file = JSON.parse(save({ name: 'Test', groups: [g] }))
-  delete file.groups[0].stamps
-  const s = editor(load(JSON.stringify(file)))
-  assert.deepEqual(
-    pickShape(s.current.bits, [1, 0, 0]).slopeShape,
-    ramp.slice(3),
-  )
-  s.copyShape({ index: 0, cell: [1, 0, 0] })
+  const s = editor(load(save({ name: 'Test', groups: [g] })))
   const parent = new Group(),
     mesh = new Mesh(geometry(s.current.bits))
   parent.add(mesh)
   mesh.userData.index = 0
   parent.updateMatrixWorld()
   const ray = new Raycaster(new Vector3(1, 2, -8), new Vector3(0, 0, 1))
-  const hit = surfaceHit(ray, [parent], { visible: false }, s, 0)
-  assert.deepEqual(hit.ramp, [0, 2, -12, 2, 6, 1, 12, 4])
+  const hit = (tool) => surfaceHit(ray, [parent], { visible: false }, s, tool)
+  s.setSize(1)
+  s.copyShape(hit(4))
+  assert.equal(s.fragment.mesh, undefined)
+  assert.equal(bitCount(s.fragment.bits), 1)
+  s.setSize(4)
+  s.copyShape(hit(4))
+  assert.equal(s.size, 4)
+  const target = hit(0)
+  assert.equal(target.ramp, undefined)
+  assert.deepEqual(target.base, [0, 0, -4])
+  assert.ok(s.edit(target, 0, false))
+  assert.equal(bitCount(s.current.bits), bitCount(g.bits) + 64)
+  clearTimeout(s.saveTimer)
 })
+
+test('copied corner wedges and carved cavities stay local even after the original is deleted', () => {
+  for (const mode of ['Place', 'Carve']) {
+    const base = [-4, 0, 0]
+    const initial =
+      mode === 'Place' ? new Map() : brush(new Map(), base, 4, 0, 'Place')
+    const source = brush(initial, base, 4, 0, mode, [...base, 4, 4, 24])
+    const s = editor({ name: 'Corner', groups: [group('Test', source)] })
+    s.setSize(1)
+    const cell = [-4, 3, 3]
+    s.copyShape({ index: 0, cell })
+    assert.ok(s.fragment.mesh)
+    const saved = structuredClone(cutAt(s.fragment.bits, 0, 0, 0))
+    s.update({ bits: new Map() })
+    const to = { index: 0, base: [2, 2, 2] }
+    assert.ok(s.edit(to, 0, false))
+    const result = load(save(s.doc)).groups[0].bits
+    assert.equal(bitCount(result), 1)
+    assert.deepEqual(cutAt(pickShape(result, to.base, 1).bits, 0, 0, 0), saved)
+    clearTimeout(s.saveTimer)
+  }
+})
+
+test('a centered preview reaches the real wedge orientation on all three axes, then fades by 300 ms', () => {
+  const held = new HeldItem()
+  held.resize(1280, 720)
+  const preview = held.rotationPreview
+  assert.deepEqual(preview.position.toArray(), [640, 360, 0])
+  function vertices(geo, turn) {
+    const p = geo.attributes.position,
+      points = new Set()
+    for (let i = 0; i < p.count; i++) {
+      const v = new Vector3().fromBufferAttribute(p, i)
+      if (turn) v.applyQuaternion(turn)
+      points.add(
+        v
+          .toArray()
+          .map((x) => Math.round(x * 2))
+          .join(),
+      )
+    }
+    return points
+  }
+  for (let id = 0; id < held.wedges.length; id++)
+    for (const axis of [0, 1, 2]) {
+      const next = rotateWedge(id, axis)
+      preview.turn(id, next, axis, 0)
+      assert.equal(preview.model.material.opacity, 0)
+      preview.update(117.5)
+      assert.equal(preview.model.material.opacity, 1)
+      assert.ok(
+        Math.abs(preview.model.quaternion.w - Math.cos(Math.PI / 8)) < 1e-6,
+      )
+      preview.update(250)
+      assert.deepEqual(
+        vertices(preview.model.geometry, preview.model.quaternion),
+        vertices(held.wedges[next]),
+      )
+      assert.ok(
+        preview.model.material.opacity > 0 &&
+          preview.model.material.opacity < 1,
+      )
+      preview.update(300)
+      assert.equal(preview.visible, false)
+      assert.equal(preview.model.material.opacity, 0)
+    }
+  preview.turn(0, 1, 1, 0)
+  preview.update(90)
+  const start = preview.model.quaternion.clone()
+  preview.turn(1, rotateWedge(1, 0), 0, 90)
+  assert.ok(preview.model.quaternion.equals(start))
+  assert.equal(preview.model.material.opacity, 1)
+  preview.update(330)
+  assert.deepEqual(
+    vertices(preview.model.geometry, preview.model.quaternion),
+    vertices(held.wedges[rotateWedge(1, 0)]),
+  )
+})
+
 test('focus switches keep the first camera bookmark, Home deliberately frames all', () => {
   const s = editor()
   s.groups.push(blank().groups[0])

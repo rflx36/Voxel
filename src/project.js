@@ -1,5 +1,4 @@
-import { recordBrush, validStamp, readHints, writeHints } from './pick-shape.js'
-import { isCylinder, validCylinder } from './cylinder.js'
+import { BORE, isCylinder, validCylinder } from './cylinder.js'
 import { pipeAt, carveWall } from './pipe.js'
 import { subtractCut } from './ramp-mesh.js'
 import { validSurface } from './surface.js'
@@ -18,6 +17,18 @@ export function group(name, bits = new Map(), pivot = [0, 0, 0]) {
     visible: true,
   }
 }
+// Subtract a copied cavity only when the result can be represented by the
+// existing solid-minus-cuts format. Never erase the entire bounding cell.
+function carveFragment(previous, fragment, p, cache) {
+  if (JSON.stringify(previous) === JSON.stringify(fragment)) return null
+  const [hole] = fragment.holes
+  if (fragment.holes.length !== 1) return previous
+  if (!previous && !fragment.solid) return hole
+  if (hole[8] !== BORE) return previous
+  if (!cache.has(hole)) cache.set(hole, { bore: hole })
+  return carveWall(cache.get(hole), fragment.solid ? 1 : 2, previous, p)
+}
+
 export function brush(
   bits,
   base,
@@ -35,15 +46,15 @@ export function brush(
     region?.extent ?? (ramp ? dimensions(ramp) : [size, size, size])
   if (base.some((v, i) => v < -64000 || v + extent[i] > 64000)) return bits
   const changed = new Map()
-  // Occupied cells skipped during a fill still belong to the original brush.
-  const skipped = []
   const tiles = region?.direction != null || region?.cylinder ? new Map() : null
   const round = region?.cylinder
   const tileSize = round?.dims ?? [size, size, size]
   const params = round?.params ?? [size, size, region?.direction]
-  const cuts = ramp || tiles || bits.cuts ? new Map(bits.cuts) : null
+  const sample = region?.sample
+  const cuts = ramp || tiles || sample || bits.cuts ? new Map(bits.cuts) : null
   const carving = mode === 'Carve'
-  const differences = carving && (ramp || tiles) ? new WeakMap() : null
+  const differences =
+    carving && (ramp || tiles || sample) ? new WeakMap() : null
   for (let i = 0; i < extent[0]; i++)
     for (let j = 0; j < extent[1]; j++)
       for (let k = 0; k < extent[2]; k++) {
@@ -56,7 +67,22 @@ export function brush(
         const old = Array.isArray(cell) ? cell[slot] : (cell ?? EMPTY)
         if (carving && old === EMPTY) continue
         // All clipped bits in a tile reference one immutable shape.
-        let piece = ramp
+        const fragment = sample?.(i, j, k)
+        if (fragment === null) continue
+        // A copied plane can begin outside the sampled box. Keep its
+        // translated origin inside the project file's coordinate range.
+        if (fragment && base.some((v) => v < -64000 + 1024)) {
+          const planes = fragment.holes
+            ? [fragment.solid, ...fragment.holes]
+            : [fragment]
+          if (
+            planes.some(
+              (r) => r && (r[0] < -64000 || r[1] < -64000 || r[2] < -64000),
+            )
+          )
+            return bits
+        }
+        let piece = fragment ?? ramp
         if (round?.skip.size) {
           const p = [i, j, k]
           const a = Math.floor(p[round.u] / size) % round.diameter
@@ -72,18 +98,19 @@ export function brush(
             tiles.set(tile, [base[0] + a, base[1] + b, base[2] + c, ...params])
           piece = tiles.get(tile)
         }
-        const shape = piece ? coverage(piece, x, y, z) : 0
+        const shape = fragment ? 1 : piece ? coverage(piece, x, y, z) : 0
         // The bounding box outside the polygon is not part of the brush.
         if (piece && !shape && (carving || round)) continue
         const wall = round?.thickness ? pipeAt(piece, x, y, z) : undefined
         if (wall === null) continue
-        if (region?.keepOccupied && !carving && old !== EMPTY) {
-          const n = (i * extent[1] + j) * extent[2] + k
-          if (skipped.at(-1) === n) skipped[skipped.length - 1]++
-          else skipped.push(n, n + 1)
-          continue
-        }
-        if (region && mode === 'Place' && !region.replace && old !== EMPTY)
+        if (region?.keepOccupied && !carving && old !== EMPTY) continue
+        if (
+          region &&
+          !sample &&
+          mode === 'Place' &&
+          !region.replace &&
+          old !== EMPTY
+        )
           throw Error(
             'Occupied bit at [' +
               [x, y, z].join(', ') +
@@ -106,9 +133,21 @@ export function brush(
             if (!differences.has(piece)) differences.set(piece, new Map())
             const index = id * 8 + slot
             const previous = cuts.get(index)
-            const remainder = wall
-              ? carveWall(wall, shape, previous, [x, y, z])
-              : subtractCut(previous, piece, [x, y, z], differences.get(piece))
+            const remainder = fragment?.holes
+              ? carveFragment(
+                  previous,
+                  fragment,
+                  [x, y, z],
+                  differences.get(piece),
+                )
+              : wall
+                ? carveWall(wall, shape, previous, [x, y, z])
+                : subtractCut(
+                    previous,
+                    piece,
+                    [x, y, z],
+                    differences.get(piece),
+                  )
             if (remainder === previous) continue
             if (remainder) {
               cuts.set(index, remainder)
@@ -133,18 +172,6 @@ export function brush(
     else result.set(id, v)
   }
   if (cuts?.size) result.cuts = cuts
-  recordBrush(
-    bits,
-    result,
-    base,
-    extent,
-    size,
-    round,
-    ramp,
-    region?.direction,
-    mode,
-    skipped,
-  )
   return result
 }
 export const blank = () => ({
@@ -187,12 +214,10 @@ export const save = (scene, active = scene.active) =>
       build: g.build
         ? {
             bits: encode(g.build),
-            stamps: readHints(g.build),
             cuts: g.build.cuts ? [...g.build.cuts] : undefined,
           }
         : undefined,
       bits: encode(g.bits),
-      stamps: readHints(g.bits),
       cuts: g.bits.cuts ? [...g.bits.cuts] : undefined,
     })),
   })
@@ -217,7 +242,7 @@ export function load(data) {
   )
   const isColor = (c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff
   let count = 0
-  function decode(data, storedCuts, stamps) {
+  function decode(data, storedCuts) {
     check(Array.isArray(data) && data.length % 3 === 0)
     const bits = new Map()
     for (let i = 0; i < data.length; i += 3) {
@@ -242,12 +267,6 @@ export function load(data) {
           (count += n) <= 2000000,
       )
       for (let j = 0; j < n; j++) bits.set(k + j, c)
-    }
-    if (stamps != null) {
-      check(
-        doc.version === 2 && Array.isArray(stamps) && stamps.every(validStamp),
-      )
-      writeHints(bits, stamps)
     }
     if (storedCuts != null) {
       check(
@@ -325,12 +344,12 @@ export function load(data) {
           v.length === 3 &&
           v.every((x) => Number.isFinite(x) && Math.abs(x) < 1e7),
       )
-    g.bits = decode(g.bits, g.cuts, g.stamps)
+    g.bits = decode(g.bits, g.cuts)
     delete g.stamps
     delete g.cuts
     if (g.build !== undefined) {
       check(g.surface && g.build && doc.version === 2)
-      g.build = decode(g.build.bits, g.build.cuts, g.build.stamps)
+      g.build = decode(g.build.bits, g.build.cuts)
     }
     if (doc.version === 1) upgradeCoordinates(g)
   }

@@ -190,7 +190,8 @@ export function surfaceHit(
   const color =
     support && !manual ? bitAt(supportBits, ...cell.toArray()) : undefined
   const w = tool === 3 || tool === 7 ? 1 : s.size
-  const fine = !s.fill && s.fly && s.precision && s.tool < 2 && tool < 2
+  const fine =
+    !s.fill && s.fly && s.precision && s.tool < 2 && (tool < 2 || tool === 4)
   const sign = Math.sign(n.getComponent(axis))
   const plane = Math.round(local.getComponent(axis))
   // Slide the brush by one bit across the face. The near end is always
@@ -201,7 +202,8 @@ export function surfaceHit(
   })
   // A shaped cut uses the same contact profile as placement, facing inward.
   // A square cut traces the exposed part of the existing surface.
-  const shapedCarve = tool === 1 && s.fly && (s.slope || s.cylinder)
+  const shapedCarve =
+    tool === 1 && s.fly && (s.slope || s.cylinder || s.fragment?.mesh)
   const target =
     tool === 1 && !shapedCarve
       ? {
@@ -223,6 +225,7 @@ export function surfaceHit(
             sign: shapedCarve ? -sign : sign,
             start: base.slice(),
             w,
+            fragment: s.fragment?.mesh,
             direction: s.slope ? (s.direction ?? 0) : null,
           }
         : null
@@ -234,7 +237,10 @@ export function surfaceHit(
   if (tool === 0) {
     target.start[axis] = base[axis]
     // A cube on a diagonal fills the selected cut cells in place.
-    if (diagonal && !s.slope && !s.cylinder) target.sign = -sign
+    if (diagonal && s.fragment?.mesh) {
+      base[axis] = cell.getComponent(axis) + (sign > 0 ? 1 : -w)
+      target.start[axis] = base[axis]
+    } else if (diagonal && !s.slope && !s.cylinder) target.sign = -sign
   }
   let cylinder,
     contactInset = 0
@@ -301,27 +307,7 @@ export function surfaceHit(
           : 1
   }
   let ramp
-  if (s.slope && s.slopeShape && (tool === 0 || shapedCarve)) {
-    const shape = [...base, ...s.slopeShape]
-    shape[5] = s.direction
-    const dims = rampDimensions(shape)
-    const existing =
-      previous ?? (supportBits && cutAt(supportBits, ...cell.toArray()))
-    if (
-      shapedCarve &&
-      !fine &&
-      !separate &&
-      Array.isArray(existing) &&
-      existing.slice(3).join() === shape.slice(3).join()
-    )
-      base.splice(0, 3, ...existing.slice(0, 3))
-    else if (!diagonal) base[axis] = plane - (target.sign < 0 ? dims[axis] : 0)
-    else if (tool === 0)
-      base[axis] = cell.getComponent(axis) + (sign > 0 ? 1 : -dims[axis])
-    ramp = [...base, ...shape.slice(3)]
-    target.start = base.slice()
-    target.slopeDims = dims
-  } else if (shapedCarve && s.slope) {
+  if (shapedCarve && s.slope) {
     // Subtract exactly one held stamp, never the automatic extension.
     const existing = previous ?? cutAt(supportBits, ...cell.toArray())
     if (

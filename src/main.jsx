@@ -580,7 +580,13 @@ function Bar() {
             <CylinderControls s={s} />
           ) : (
             <strong>
-              {s.corner ? 'Corner' : s.slope ? 'Slope' : tools[s.tool]}
+              {s.fragment
+                ? 'Copied cell'
+                : s.corner
+                  ? 'Corner'
+                  : s.slope
+                    ? 'Slope'
+                    : tools[s.tool]}
             </strong>
           )}
           {s.slope && !s.sampling && (
@@ -787,7 +793,7 @@ function Help() {
     ['1-bit face grid in flight', 'Hold C'],
     ['Color palette', 'B'],
     ['Preview / sample color', 'Hold Alt / Alt + LMB'],
-    ['Copy shape without color', 'Middle click'],
+    ['Copy current bit cell without color', 'Middle click'],
     ['Fill tool / cancel selection', 'Backtick / Esc'],
     ['From corner', 'Left or right click'],
     ['To corner · fill / remove', 'Left / right click'],
@@ -855,6 +861,11 @@ function Help() {
           merging. Hold Shift to place separately. In flight, Shift also lowers
           you. Add Space to hold your height. J descends without changing
           placement.
+        </p>
+        <p>
+          Middle-click to copy the shape inside one brush-sized cell. At 1 bit,
+          you can pick a single curved piece of a cylinder. Place it with your
+          current color. Press 1 or change brush size to clear the copy.
         </p>
         <p>
           Press backtick for Fill. Either button marks From. Left-click fills
@@ -958,7 +969,7 @@ function App() {
                   : 'LMB / RMB start'
                 : s.fly
                   ? s.tool < 2
-                    ? s.slope || s.cylinder
+                    ? s.slope || s.cylinder || s.fragment?.mesh
                       ? 'LMB place · RMB carve shape'
                       : 'LMB place · RMB destroy'
                     : 'Mouse look'

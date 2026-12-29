@@ -1,3 +1,4 @@
+import { recordBrush, validStamp, readHints, writeHints } from './pick-shape.js'
 import { isCylinder, validCylinder } from './cylinder.js'
 import { pipeAt, carveWall } from './pipe.js'
 import { subtractCut } from './ramp-mesh.js'
@@ -34,6 +35,8 @@ export function brush(
     region?.extent ?? (ramp ? dimensions(ramp) : [size, size, size])
   if (base.some((v, i) => v < -64000 || v + extent[i] > 64000)) return bits
   const changed = new Map()
+  // Occupied cells skipped during a fill still belong to the original brush.
+  const skipped = []
   const tiles = region?.direction != null || region?.cylinder ? new Map() : null
   const round = region?.cylinder
   const tileSize = round?.dims ?? [size, size, size]
@@ -74,7 +77,12 @@ export function brush(
         if (piece && !shape && (carving || round)) continue
         const wall = round?.thickness ? pipeAt(piece, x, y, z) : undefined
         if (wall === null) continue
-        if (round && !carving && region.keepOccupied && old !== EMPTY) continue
+        if (region?.keepOccupied && !carving && old !== EMPTY) {
+          const n = (i * extent[1] + j) * extent[2] + k
+          if (skipped.at(-1) === n) skipped[skipped.length - 1]++
+          else skipped.push(n, n + 1)
+          continue
+        }
         if (region && mode === 'Place' && !region.replace && old !== EMPTY)
           throw Error(
             'Occupied bit at [' +
@@ -125,6 +133,18 @@ export function brush(
     else result.set(id, v)
   }
   if (cuts?.size) result.cuts = cuts
+  recordBrush(
+    bits,
+    result,
+    base,
+    extent,
+    size,
+    round,
+    ramp,
+    region?.direction,
+    mode,
+    skipped,
+  )
   return result
 }
 export const blank = () => ({
@@ -167,10 +187,12 @@ export const save = (scene, active = scene.active) =>
       build: g.build
         ? {
             bits: encode(g.build),
+            stamps: readHints(g.build),
             cuts: g.build.cuts ? [...g.build.cuts] : undefined,
           }
         : undefined,
       bits: encode(g.bits),
+      stamps: readHints(g.bits),
       cuts: g.bits.cuts ? [...g.bits.cuts] : undefined,
     })),
   })
@@ -195,7 +217,7 @@ export function load(data) {
   )
   const isColor = (c) => Number.isInteger(c) && c >= 0 && c <= 0xffffff
   let count = 0
-  function decode(data, storedCuts) {
+  function decode(data, storedCuts, stamps) {
     check(Array.isArray(data) && data.length % 3 === 0)
     const bits = new Map()
     for (let i = 0; i < data.length; i += 3) {
@@ -220,6 +242,12 @@ export function load(data) {
           (count += n) <= 2000000,
       )
       for (let j = 0; j < n; j++) bits.set(k + j, c)
+    }
+    if (stamps != null) {
+      check(
+        doc.version === 2 && Array.isArray(stamps) && stamps.every(validStamp),
+      )
+      writeHints(bits, stamps)
     }
     if (storedCuts != null) {
       check(
@@ -297,11 +325,12 @@ export function load(data) {
           v.length === 3 &&
           v.every((x) => Number.isFinite(x) && Math.abs(x) < 1e7),
       )
-    g.bits = decode(g.bits, g.cuts)
+    g.bits = decode(g.bits, g.cuts, g.stamps)
+    delete g.stamps
     delete g.cuts
     if (g.build !== undefined) {
       check(g.surface && g.build && doc.version === 2)
-      g.build = decode(g.build.bits, g.build.cuts)
+      g.build = decode(g.build.bits, g.build.cuts, g.build.stamps)
     }
     if (doc.version === 1) upgradeCoordinates(g)
   }

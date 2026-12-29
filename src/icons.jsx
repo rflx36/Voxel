@@ -54,6 +54,22 @@ function CheckerCube() {
   )
 }
 export function Sprite({ index, color, checked }) {
+  if (index === 11)
+    return (
+      <svg viewBox="0 0 32 34" aria-hidden="true">
+        <path d="M3 10 16 3 29 10V24L16 31 3 24Z" fill="#3a857c" />
+        <path d="M3 10 16 3 29 10 16 17Z" fill="#9ff6da" />
+        <path d="M3 10 16 17V31L3 24Z" fill="#54cbb6" />
+        <path
+          d="M3 10 16 3 29 10V24L16 31 3 24ZM3 10 16 17 29 10M16 17V31"
+          fill="none"
+          stroke="#d6fff4"
+          strokeWidth="1.6"
+          strokeDasharray="4 2"
+        />
+        <path d="M0 7H6V13H0ZM26 21H32V27H26Z" fill="#ffdf8d" />
+      </svg>
+    )
   if (index === 10)
     return (
       <svg viewBox="0 0 32 34" aria-hidden="true">

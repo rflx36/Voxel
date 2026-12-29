@@ -190,7 +190,7 @@ export function surfaceHit(
   const color =
     support && !manual ? bitAt(supportBits, ...cell.toArray()) : undefined
   const w = tool === 3 || tool === 7 ? 1 : s.size
-  const fine = s.fly && s.precision && s.tool < 2 && tool < 2
+  const fine = !s.fill && s.fly && s.precision && s.tool < 2 && tool < 2
   const sign = Math.sign(n.getComponent(axis))
   const plane = Math.round(local.getComponent(axis))
   // Slide the brush by one bit across the face. The near end is always
@@ -301,7 +301,27 @@ export function surfaceHit(
           : 1
   }
   let ramp
-  if (shapedCarve && s.slope) {
+  if (s.slope && s.slopeShape && (tool === 0 || shapedCarve)) {
+    const shape = [...base, ...s.slopeShape]
+    shape[5] = s.direction
+    const dims = rampDimensions(shape)
+    const existing =
+      previous ?? (supportBits && cutAt(supportBits, ...cell.toArray()))
+    if (
+      shapedCarve &&
+      !fine &&
+      !separate &&
+      Array.isArray(existing) &&
+      existing.slice(3).join() === shape.slice(3).join()
+    )
+      base.splice(0, 3, ...existing.slice(0, 3))
+    else if (!diagonal) base[axis] = plane - (target.sign < 0 ? dims[axis] : 0)
+    else if (tool === 0)
+      base[axis] = cell.getComponent(axis) + (sign > 0 ? 1 : -dims[axis])
+    ramp = [...base, ...shape.slice(3)]
+    target.start = base.slice()
+    target.slopeDims = dims
+  } else if (shapedCarve && s.slope) {
     // Subtract exactly one held stamp, never the automatic extension.
     const existing = previous ?? cutAt(supportBits, ...cell.toArray())
     if (
@@ -317,7 +337,7 @@ export function surfaceHit(
     ramp = [...base, w, w, s.direction ?? 0]
     target.start = base.slice()
   }
-  if (tool === 0 && s.slope) {
+  if (!ramp && tool === 0 && s.slope) {
     if (previous?.holes || isCylinder(previous)) return
     if (diagonal && empty) return
     const facing = orientations[s.direction ?? 0]
@@ -426,6 +446,7 @@ export function surfaceHit(
     if (lowest + Math.max(0, sign * m[1 + 4 * axis]) * contactInset < -epsilon)
       return
   }
+  const pickedCell = cell.toArray()
   const point = diagonal
     ? local.toArray()
     : cell.addScalar(0.5).addScaledVector(n, 0.5).toArray()
@@ -445,6 +466,7 @@ export function surfaceHit(
       : undefined
   return {
     index,
+    cell: pickedCell,
     base,
     color,
     point,

@@ -429,6 +429,31 @@ button.panel:hover:not(:disabled) {
     0 7px 25px #0004,
     inset 0 1px #ffffff07;
 }
+.fillTag {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  background: #181a23ec;
+  color: #88f3dc;
+  border: 1px solid #ffffff26;
+  font-weight: 600;
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  transform: translate(14px, -135%);
+}
+.fillTag.from {
+  color: #ffdf8d;
+  transform: translate(calc(-100% - 14px), 35%);
+}
+.fillTag.info {
+  left: 50%;
+  top: calc(50% + 50px);
+  transform: translateX(-50%);
+  color: white;
+}
 .bar i {
   height: 37px;
   margin: 0 3px;
@@ -1098,7 +1123,7 @@ input[type='color'] {
     padding: 5px;
   }
   :root {
-    --slot: min(7.6vw, 53px);
+    --slot: min(calc((100vw - 72px) / 12), 53px);
   }
 }
 @media (max-width: 620px) {
@@ -1133,7 +1158,7 @@ input[type='color'] {
 }
 @media (max-height: 650px) {
   :root {
-    --slot: min(7.6vw, 46px);
+    --slot: min(calc((100vw - 72px) / 12), 46px);
   }
   .bottom {
     gap: 6px;

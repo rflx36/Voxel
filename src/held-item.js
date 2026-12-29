@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { resolvedRound } from './cylinder.js'
 import { sectionMesh } from './cross-section.js'
-import { wedge, orientations } from './ramp.js'
+import { wedge, orientations, dimensions } from './ramp.js'
 import { CHECKER, checker, mapBrush } from './checker.js'
 
 // A small camera-space scene, independent of the editable world and its lights.
@@ -220,7 +220,7 @@ export class HeldItem {
       )
       if (t >= 1) this.action = null
     }
-    const index = this.action?.tool ?? s.tool
+    const index = s.sampling ? 3 : (this.action?.tool ?? s.tool)
     const visible = index < 4
     this.hand.visible = visible
     if (!visible) return animating
@@ -265,6 +265,17 @@ export class HeldItem {
     }
     this.paint.material.color.setHex(s.color)
     this.block.scale.setScalar(size)
+    if (s.slopeShape) {
+      const dims = dimensions([
+        0,
+        0,
+        0,
+        ...s.slopeShape.slice(0, 2),
+        s.direction,
+        ...s.slopeShape.slice(3),
+      ])
+      this.block.scale.fromArray(dims).multiplyScalar(size / Math.max(...dims))
+    }
     this.block.position.set(-1.6, 1.72 + size * 0.62, -0.5)
     const swing = Math.sin(Math.PI * t) ** 2
     const pick = index === 1

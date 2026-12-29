@@ -1,3 +1,5 @@
+import { pickShape } from './pick-shape.js'
+import { fillRegion, fillError } from './fill.js'
 import { maxThickness, resolvedRound } from './cylinder.js'
 import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
@@ -54,6 +56,10 @@ export class Studio {
   focused = false
   active = 0
   tool = 0
+  fill = false
+  sampling = false
+  from = null
+  slopeShape = null
   cylinder = false
   round = {
     diameter: 2,
@@ -74,6 +80,7 @@ export class Studio {
     return this.slope && this.direction >= cornerOffset
   }
   get slot() {
+    if (this.fill) return 11
     return this.cylinder ? 10 : this.slope ? (this.corner ? 9 : 8) : this.tool
   }
   mode = CHECKER
@@ -174,6 +181,7 @@ export class Studio {
     this.ui()
   }
   change(doc, active = this.active, merge = false) {
+    this.from = null
     if (!merge) {
       this.history.push(this.snapshot)
       if (this.history.length > 40) this.history.shift()
@@ -220,6 +228,7 @@ export class Studio {
     this.change({ ...this.doc, groups }, activate ? i : this.active, merge)
   }
   choose(i) {
+    this.from = null
     this.active = i
     if (!this.shown) this.reveal()
     else this.refresh()
@@ -246,6 +255,7 @@ export class Studio {
   }
   fitWall() {
     const r = this.round
+    r.length = Math.min(r.length, 1024 / this.size)
     if (!r.hollow) return
     if (r.diameter * this.size < 3) {
       r.diameter = 3
@@ -281,7 +291,55 @@ export class Studio {
     if (this.view) this.view.pressed = null
     this.refresh()
   }
+  copyShape(hit) {
+    if (!hit || hit.manual || !hit.cell)
+      return this.toast('Aim at a voxel shape')
+    const brush = pickShape(liveBits(this.groups[hit.index]), hit.cell)
+    if (!brush) return this.toast('No voxel shape here')
+    this.size = brush.size
+    if (brush.round) this.round = brush.round
+    this.setTool(brush.slot)
+    if (brush.direction != null) {
+      this.direction = brush.direction
+      if (brush.slopeShape[1] !== brush.size || brush.slopeShape.length > 3)
+        this.slopeShape = brush.slopeShape
+    }
+    this.refresh()
+    const name = { 0: 'Block', 8: 'Slope', 9: 'Corner wedge', 10: 'Cylinder' }[
+      brush.slot
+    ]
+    this.toast(
+      'Copied ' +
+        name +
+        ' · ' +
+        brush.size +
+        ' bit' +
+        (brush.size === 1 ? '' : 's'),
+    )
+  }
+  fillClick(to, remove, eye) {
+    if (!to) return this.toast('Aim at a block or the ground')
+    if (!this.from) {
+      if (!to.primary.newGroup && this.groups[to.primary.index].locked)
+        return this.toast('Unlock this group to edit it')
+      this.from = to
+      this.refresh()
+      return
+    }
+    const region = fillRegion(this.from, to, this.size, remove)
+    const error = fillError(region, !remove && this.fly ? eye : null)
+    if (error) return this.toast(error)
+    const changed = this.edit(region, remove ? 1 : 0, false)
+    if (!changed) {
+      this.from = null
+      this.refresh()
+    }
+    return changed
+  }
   setTool(index) {
+    this.from = null
+    this.slopeShape = null
+    this.fill = index === 11
     if (this.editor) this.editor.kind = ''
     this.cylinder = index === 10
     if (this.cylinder) this.fitWall()
@@ -289,8 +347,9 @@ export class Studio {
     if (this.slope)
       this.direction =
         (this.direction % cornerOffset) + (index === 9 ? cornerOffset : 0)
-    if (this.slope || this.cylinder) index = 0
+    if (this.slope || this.cylinder || this.fill) index = 0
     if (this.view) this.view.pressed = null
+    if (this.fill) this.precision = false
     this.menu = ''
     if (this.fly && index >= 5) this.view.fly(false)
     if (!this.shown) {
@@ -309,6 +368,10 @@ export class Studio {
     if (this.tool >= 3) this.toast(next === 1 ? '1 bit' : next + ' bits')
   }
   setSize(size) {
+    if (size !== this.size) {
+      this.from = null
+      this.slopeShape = null
+    }
     this.size = size
     if (this.cylinder) this.fitWall()
     this.refresh()
@@ -323,6 +386,8 @@ export class Studio {
     this.focused = false
     this.menu = ''
     this.tool = 0
+    this.fill = false
+    this.slopeShape = null
     this.slope = false
     this.cylinder = false
     this.size = BLOCK
@@ -373,6 +438,8 @@ export class Studio {
     if (groups.length > 256) return this.toast('Group limit reached')
     this.focused = false
     this.menu = child ? 'groups' : ''
+    this.fill = false
+    this.slopeShape = null
     this.slope = false
     this.cylinder = false
     this.tool = copy ? 5 : 0
@@ -445,7 +512,8 @@ export class Studio {
       if (color != null) {
         if (this.mode === CHECKER) this.mode = 1
         this.color = color
-        this.setTool(this.tool === 3 ? 2 : this.tool)
+        if (this.sampling) this.refresh()
+        else this.setTool(this.tool === 3 ? 2 : this.tool)
         this.toast('Picked ' + colorHex(color))
       }
       return false
@@ -468,13 +536,15 @@ export class Studio {
       this.color,
       tools[tool],
       tool <= 1 ? hit.ramp : null,
-      tool <= 1 && hit.cylinder
-        ? {
-            extent: hit.cylinder.dims,
-            cylinder: hit.cylinder,
-            keepOccupied: tool === 0,
-          }
-        : null,
+      hit.extent
+        ? { extent: hit.extent, keepOccupied: true }
+        : tool <= 1 && hit.cylinder
+          ? {
+              extent: hit.cylinder.dims,
+              cylinder: hit.cylinder,
+              keepOccupied: tool === 0,
+            }
+          : null,
     )
     if (bits === current) return false
     if (

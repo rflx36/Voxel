@@ -153,7 +153,7 @@ export function CylinderControls({ s }) {
         <span title="Length in grid steps">L {length}</span>
         <button
           aria-label="Lengthen cylinder"
-          disabled={length === 16}
+          disabled={length >= 16}
           onClick={() => s.setRound({ length: length + 1 })}
         >
           <Plus />

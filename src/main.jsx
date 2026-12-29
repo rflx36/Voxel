@@ -572,14 +572,18 @@ function Bar() {
         <EditPanel s={s} />
       ) : (
         <div className="settings panel row">
-          {s.cylinder ? (
+          {s.sampling ? (
+            <strong>Eyedropper</strong>
+          ) : s.fill ? (
+            <strong>Fill · {s.from ? 'To' : 'From'}</strong>
+          ) : s.cylinder ? (
             <CylinderControls s={s} />
           ) : (
             <strong>
               {s.corner ? 'Corner' : s.slope ? 'Slope' : tools[s.tool]}
             </strong>
           )}
-          {s.slope && (
+          {s.slope && !s.sampling && (
             <>
               <SlopeTurns />
               <span
@@ -591,7 +595,7 @@ function Bar() {
               </span>
             </>
           )}
-          {s.fly && s.tool < 2 && (
+          {s.fly && !s.fill && !s.sampling && s.tool < 2 && (
             <span className={'snapHint' + (s.precision ? ' active' : '')}>
               <kbd>C</kbd> {s.precision ? '1-bit snap' : 'Fine snap'}
             </span>
@@ -728,23 +732,32 @@ function Bar() {
         </div>
       )}
       <div className="bar panel">
-        {[...tools, 'Slope', 'Corner wedge', 'Cylinder'].map((name, i) => (
-          <React.Fragment key={name}>
-            {i === 4 && <i />}
-            <Button
-              tip={name + ' (' + (i === 10 ? 'V' : (i + 1) % 10) + ')'}
-              aria-pressed={!s.editor?.enabled && s.slot === i}
-              onClick={() => s.setTool(i)}
-            >
-              <small>{i === 10 ? 'V' : (i + 1) % 10}</small>
-              <Sprite
-                index={i}
-                color={colorHex(s.color)}
-                checked={s.mode === CHECKER}
-              />
-            </Button>
-          </React.Fragment>
-        ))}
+        {[...tools, 'Slope', 'Corner wedge', 'Cylinder', 'Fill'].map(
+          (name, i) => (
+            <React.Fragment key={name}>
+              {i === 4 && <i />}
+              <Button
+                tip={
+                  name +
+                  ' (' +
+                  (i === 11 ? '`' : i === 10 ? 'V' : (i + 1) % 10) +
+                  ')'
+                }
+                aria-pressed={
+                  !s.editor?.enabled && (s.sampling ? 3 : s.slot) === i
+                }
+                onClick={() => s.setTool(i)}
+              >
+                <small>{i === 11 ? '`' : i === 10 ? 'V' : (i + 1) % 10}</small>
+                <Sprite
+                  index={i}
+                  color={colorHex(s.color)}
+                  checked={s.mode === CHECKER}
+                />
+              </Button>
+            </React.Fragment>
+          ),
+        )}
       </div>
     </section>
   )
@@ -773,10 +786,14 @@ function Help() {
     ['Place / destroy in flight', 'Left / right click'],
     ['1-bit face grid in flight', 'Hold C'],
     ['Color palette', 'B'],
-    ['Sample color', 'Middle / Alt click'],
+    ['Preview / sample color', 'Hold Alt / Alt + LMB'],
+    ['Copy shape without color', 'Middle click'],
+    ['Fill tool / cancel selection', 'Backtick / Esc'],
+    ['From corner', 'Left or right click'],
+    ['To corner · fill / remove', 'Left / right click'],
     ['Reverse flight mouse Y', 'Y'],
     ['Select group', '5 + click'],
-    ['Focus group / all', 'F / Shift F'],
+    ['Focus / return', 'F / Shift F'],
     ['Reset view', 'Home'],
     ['Rendering / grid', 'T / G'],
     ['Duplicate group', 'Ctrl D'],
@@ -840,6 +857,11 @@ function Help() {
           placement.
         </p>
         <p>
+          Press backtick for Fill. Either button marks From. Left-click fills
+          empty cells inside the mint box. Right-click clears the pink box. Esc
+          cancels. Dimensions count brush-sized cells, including both endpoints.
+        </p>
+        <p>
           Press V for cylinders. Open the profile above the hotbar to choose a
           2–24 cell diameter and cut out cells. High switches from 8 to 16 sides
           at 6 bits across. Turn on Hollow to make a pipe. Set Wall in bits. Q
@@ -867,9 +889,10 @@ function Help() {
           Choose a group with Select. In Mesh groups, use Child to add a nested
           group or Parent to attach an existing group. Choose Scene root to
           detach. Moving or rotating a parent carries its children. F focuses
-          the whole branch. Press F again to exit focus. Drag the Move arrows or
-          Rotate rings, or enter exact values. Click a surface with Anchor to
-          set the pivot. Positions use bits and rotations use degrees.
+          the whole branch. Press F again to restore the previous camera. Drag
+          the Move arrows or Rotate rings, or enter exact values. Click a
+          surface with Anchor to set the pivot. Positions use bits and rotations
+          use degrees.
         </p>
         <p>
           {s.saved
@@ -927,13 +950,19 @@ function App() {
         >
           <span>
             <Mouse />
-            {s.fly
-              ? s.tool < 2
-                ? s.slope || s.cylinder
-                  ? 'LMB place · RMB carve shape'
-                  : 'LMB place · RMB destroy'
-                : 'Mouse look'
-              : 'RMB orbit'}
+            {s.sampling
+              ? 'LMB sample color'
+              : s.fill
+                ? s.from
+                  ? 'Esc cancel'
+                  : 'LMB / RMB start'
+                : s.fly
+                  ? s.tool < 2
+                    ? s.slope || s.cylinder
+                      ? 'LMB place · RMB carve shape'
+                      : 'LMB place · RMB destroy'
+                    : 'Mouse look'
+                  : 'RMB orbit'}
           </span>
           <span>
             <kbd>W A S D</kbd>Move

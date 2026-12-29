@@ -8,7 +8,7 @@ The editor opens in first person with **Checker** shading. Every voxel face has 
 
 Move the mouse up to look up and down to look down. Press **Y** to reverse the vertical direction. Press **?** to adjust sensitivity or inversion. Voxel remembers those settings locally. The viewport requests mouse capture on click or when you re-enter flight. If the browser blocks capture, move to the edge of the viewport to keep turning and move inward to stop. You can turn full circles and look straight up or down.
 
-In flight with Place or Carve selected, **left-click places** and **right-click carves with the held shape**. A slope or corner wedge cuts at its current rotation. Circles and cylinders use their selected axis, profile, length and cut grid. Material outside the shape stays in place, even within a single bit. Select **1** or **2** for a square cut. Hold either button to repeat. Each repeat requires a fresh surface hit. Undo reverses the whole stroke. Middle-click or Alt-click samples a color. Paint, Pick color and Select keep their left-click actions.
+In flight with Place or Carve selected, **left-click places** and **right-click carves with the held shape**. A slope or corner wedge cuts at its current rotation. Circles and cylinders use their selected axis, profile, length and cut grid. Material outside the shape stays in place, even within a single bit. Select **1** or **2** for a square cut. Hold either button to repeat. Each repeat requires a fresh surface hit. Undo reverses the whole stroke. Hold Alt to preview the eyedropper and left-click to sample a color. Release Alt to return to your previous tool. Middle-click equips the targeted shape and keeps your current color. Paint, Pick color and Select keep their left-click actions.
 
 **Hold C** with Place or Carve in flight to slide the brush across the targeted face in one-bit steps. The grid follows the surface, including rotated faces. Brighter lines mark every fourth bit. The brush stays the same size and cuts start at the surface. Release C to resume brush-sized snapping. **B** opens the palette in flight.
 
@@ -16,7 +16,11 @@ Aim at an exposed voxel face or the grass within 24 blocks. Empty sky and the di
 
 In flight, the lower-right hand holds the current block, pickaxe, brush or eyedropper. The held block shows the current brush size and checker pattern or selected color. Breaking swings the pickaxe and placing lifts the block without changing your active tool. Press **H** to toggle the hand. It stays out of exports and hides while using the free cursor.
 
-**Tab** switches between flight and a free cursor. **Esc** releases the mouse. With a free cursor, right-drag down to orbit above the model and up to orbit below it. Middle-drag pans and the wheel zooms. Use **Home** to return to the starting view. If you lose sight of a model, use **Shift F** to frame the whole scene.
+**Tab** switches between flight and a free cursor. **Esc** releases the mouse. With a free cursor, right-drag down to orbit above the model and up to orbit below it. Middle-drag pans and the wheel zooms. Use **Home** to return to the starting view. When you leave focus, **F**, **Shift F** or **Exit focus** restores your previous camera position, angle and zoom. Switching between focused groups keeps that return view. **Home** frames the whole scene.
+
+**Middle-click** copies the brush without changing your color. It works on cubes, wedges, corner wedges and cylinders, including pipe walls. New placements retain their brush size and cylinder cut grid in editable files. Older merged surfaces may have lost their original brush settings. Voxel uses surviving shape boundaries or estimates the largest aligned solid cube. Manual mesh faces have no voxel brush.
+
+**Backtick** (the key below Esc) equips Fill. Click either button to mark **From**, then aim at **To** on the same group grid. Left-click adds cubes to empty space in the mint outline. Right-click removes occupied bits in the pink outline. On grass only placement is available. Counts are in brush-sized cells along X, Y and Z, including both endpoints. Each operation is one undo step and leaves Fill equipped. Esc cancels the pending selection. Changing tools or size clears it. In free cursor mode, right-drag still orbits and middle-drag still pans.
 
 Choose the project name in the header to rename the scene, start with one block, open a .voxel file or load the sample. The editor autosaves one workspace per browser storage location. Download a .voxel file before starting another project or switching between localhost and the offline file.
 
@@ -39,7 +43,9 @@ Choose the project name in the header to rename the scene, start with one block,
 | Semicolon / apostrophe | Shorten / lengthen cylinder |
 | X / R / Z | Rotate a wedge 90° about local X / Y / Z |
 | Hold Shift with a wedge | Place separately for this click |
-| 4, middle-click in flight or Alt-click | Sample a bit color |
+| 4 or Alt + left-click | Sample a bit color |
+| Middle-click | Copy voxel shape and brush settings |
+| Backtick | Fill or remove a rectangular volume |
 | Hold C in flight with Place or Carve | Show the face grid and snap the brush in 1-bit steps |
 | B or C with a free cursor | Open the palette and hex field |
 | Left / right bracket | Halve / double brush size |
@@ -58,7 +64,7 @@ Choose the project name in the header to rename the scene, start with one block,
 
 **Automatic merging** requires the same wedge type and rotation. A regular slope can extend another regular slope, and a corner wedge can extend another corner wedge. Placing either on a cube leaves the cube intact. Corner wedges have two downhill directions that can grow independently. Rotate manually with X, R and Z to work on walls and ceilings.
 
-Aim near the high end of an intact matching incline to raise it or near the low end to extend it forward. In the middle, looking down favors height and looking along the slope favors length. Each click adds the current brush size. Growth requires open space and keeps each dimension within 1,024 bits. The editor does not copy another wedge's rotation.
+Aim near the high end of an intact matching incline to raise it or near the low end to extend it forward. In the middle, looking down favors height and looking along the slope favors length. Each click adds the current brush size. Growth requires open space and keeps each dimension within 1,024 bits. Automatic extension keeps your chosen rotation. Use middle-click to copy a wedge's rotation and dimensions explicitly.
 
 **Hold Shift** to keep the original support intact and place a separate wedge in the same mesh group. Release Shift to resume automatic merging. In flight, Shift also makes you descend. Hold **Shift + Space** to keep your height while placing separately, or use **J** to descend with merging enabled. Free cursor placement keeps the camera still when you hold Shift. Carve and paint work on individual cells along a slope. A cube placed into a sloped cell fills its remaining volume. The bit count includes partially occupied cells.
 
@@ -76,7 +82,7 @@ Enable **Hollow** for an open pipe or ring. Set **Wall** with the slider or use 
 
 Each block is **16 × 16 × 16 bits**. The brush starts at 16 bits. Press Q to reduce it or E to increase it through 1, 2, 4, 8 and 16 bits per edge. Movement scales with that edge length in flight and free cursor mode, including ascent and descent. Flight speed is independent of zoom. An 8-bit brush moves at half speed and a 1-bit brush moves at 1/16 speed. Place fills empty bits. Paint recolors occupied bits. Carve removes occupied bits. The brush targets the group under the crosshair or cursor. Use the top-left group menu to add a group, then place its first block on the ground or an existing surface. Rename groups in the menu and use the eye buttons to hide or show them.
 
-Select a mesh group with 5 and click, or use the group menu. F frames the group and its descendants. Other groups are dimmed and excluded from picking. F again restores the full view. Move, Rotate and Anchor automatically release the cursor. Drag the gizmo or enter precise X, Y and Z values. Translation uses world bits, rotation uses degrees, and anchor coordinates use local bits. With Anchor, click any exposed bit face to put the pivot at its center. Moving the pivot preserves the shape's world position until you rotate it. The target icon next to the anchor fields recenters it.
+Select a mesh group with 5 and click, or use the group menu. F frames the group and its descendants. Other groups are dimmed and excluded from picking. F again returns to your previous view. Move, Rotate and Anchor automatically release the cursor. Drag the gizmo or enter precise X, Y and Z values. Translation uses world bits, rotation uses degrees, and anchor coordinates use local bits. With Anchor, click any exposed bit face to put the pivot at its center. Moving the pivot preserves the shape's world position until you rotate it. The target icon next to the anchor fields recenters it.
 
 ## Editing the mesh
 

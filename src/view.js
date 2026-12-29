@@ -1,3 +1,4 @@
+import { FillPreview, fillCorner } from './fill.js'
 import { ComponentEdit } from './component-edit.js'
 import { paintedMaterial } from './paint.js'
 import { groupGeometry } from './surface.js'
@@ -34,7 +35,7 @@ const blackWire = new T.MeshBasicMaterial({
   color: 0x000000,
   depthWrite: false,
 })
-const slotOrder = [0, 8, 9, 10, 1, 2, 3, 4, 5, 6, 7]
+const slotOrder = [0, 8, 9, 10, 11, 1, 2, 3, 4, 5, 6, 7]
 
 // Flight holds a steady pace after focusing. Orbit navigation also respects
 // camera distance. Both scale all three axes by the current brush size.
@@ -43,7 +44,8 @@ export function movementSpeed(distance, fly, size) {
 }
 
 export function clickTool(s, button, altKey) {
-  if (altKey || button === 1) return 3
+  if (button === 1) return 4
+  if (altKey && button === 0) return 3
   if (!s.fly) return s.tool
   if (button === 2) return 1
   return s.tool === 1 ? 0 : s.tool
@@ -154,6 +156,8 @@ export class View {
       this.cam.fov = 16
       this.cam.near = 0.25
     }
+    this.region = new FillPreview(canvas)
+    this.scene.add(this.region)
     this.cursor = new T.Group()
     const cube = new T.BoxGeometry(1, 1, 1)
     const outline = new BrushOutline(cube)
@@ -365,13 +369,39 @@ export class View {
     if (this.s.portrait && this.s.fly) this.fly(false)
     this.yaw = this.s.portrait ? Math.PI * 0.15 : 0.49
     this.pitch = this.s.portrait ? -0.1434 : -0.26
+    this.beforeFocus = null
     this.focus(true)
   }
   toggleFocus() {
-    this.focus(this.s.focused)
+    if (this.s.focused) this.exitFocus()
+    else this.focus()
+  }
+  exitFocus() {
+    const pose = this.beforeFocus
+    if (!this.s.focused || !pose) return this.focus(true)
+    this.beforeFocus = null
+    this.s.focused = false
+    this.s.menu = ''
+    this.target.copy(pose.target)
+    this.yaw = pose.yaw
+    this.pitch = pose.pitch
+    this.distance = pose.distance
+    this.aimed = true
+    this.lastMouse = null
+    this.orient()
+    this.light()
+    this.s.refresh()
   }
   focus(all = false, include = null) {
     const { s, cam } = this
+    if (!all && !s.focused)
+      this.beforeFocus = {
+        target: this.target.clone(),
+        distance: this.distance,
+        yaw: this.yaw,
+        pitch: this.pitch,
+      }
+    if (all) this.beforeFocus = null
     this.aimed = false
     this.lastMouse = null
     if (!all && !s.shown) s.reveal()
@@ -506,7 +536,19 @@ export class View {
     this.scene.fog = clean ? null : this.daylight.fog
     this.daylight.follow(cam)
     this.faceGrid.visible = false
-    if (s.fly && this.aimed && !clean) this.preview()
+    this.region.hide()
+    if (
+      !clean &&
+      s.fill &&
+      s.from &&
+      !s.menu &&
+      !s.sampling &&
+      !s.editor.enabled &&
+      !s.fly &&
+      !this.hover
+    )
+      this.region.show(s.from, null, s.size, cam)
+    if (s.fly && (this.aimed || s.fill || s.sampling) && !clean) this.preview()
     if (!s.fly && !clean && this.hover && !this.transforming)
       this.preview(this.hover)
     if (this.target.distanceTo(this.sun.target.position) > this.distance * 0.35)
@@ -579,18 +621,33 @@ export class View {
       s.separateSlope || e?.shiftKey,
     )
   }
+  fillTarget(e) {
+    return fillCorner(this.hit(e, 0), this.hit(e, 1))
+  }
+  sample(on) {
+    if (!!this.s.sampling === on) return
+    this.s.sampling = on
+    this.pressed = null
+    this.held.action = null
+    this.dirty = true
+    this.s.ui()
+  }
   preview(e) {
     const { s, cursor } = this
     cursor.visible = false
     if (!s.fly) this.dirty = true
     if (
       s.editor.enabled ||
-      (s.tool >= 4 && s.tool !== 7) ||
+      (!s.sampling && s.tool >= 4 && s.tool !== 7) ||
       (this.ctl.enabled && this.ctl.axis) ||
       s.menu
     )
       return
-    const tool = this.pressed ? this.pressed.tool : s.tool
+    if (s.fill && !s.sampling) {
+      this.region.show(s.from, this.fillTarget(e), s.size, this.cam)
+      return
+    }
+    const tool = s.sampling ? 3 : this.pressed ? this.pressed.tool : s.tool
     const hit = this.hit(e, tool)
     // The eye or the floor can block a placement while the face is still carvable.
     const surface = hit ?? (s.precision && tool === 0 ? this.hit(e, 1) : null)
@@ -677,6 +734,7 @@ export class View {
       this.orient()
     }
     s.fly = on
+    this.sample(false)
     s.precision = false
     s.menu = ''
     if (on) {
@@ -761,6 +819,7 @@ export class View {
         if (!s.fly) document.exitPointerLock()
       } else if (locked) {
         locked = false
+        if (s.from) s.from = null
         this.fly(false)
       }
     })
@@ -777,6 +836,7 @@ export class View {
     })
     window.addEventListener('blur', () => {
       keys.clear()
+      this.sample(false)
       updateShift()
       this.precision(false)
       this.pressed = null
@@ -807,8 +867,32 @@ export class View {
       e.preventDefault()
       this.pressed = null
       drag = { x: e.clientX, y: e.clientY, b: e.button, painted: false }
-      if (e.button === 0 || (s.fly && (e.button === 1 || e.button === 2))) {
-        const tool = clickTool(s, e.button, e.altKey)
+      if (e.button === 1) {
+        if (s.fly) s.copyShape(this.hit(e, 4))
+        else drag.click = () => s.copyShape(this.hit(e, 4))
+        return
+      }
+      if (e.button === 2 && (s.sampling || e.altKey)) return
+      if (
+        s.fill &&
+        !s.editor.enabled &&
+        (e.button === 2 || (e.button === 0 && !e.altKey && !s.sampling))
+      ) {
+        const use = () => {
+          const removed = e.button === 2
+          if (
+            s.fillClick(this.fillTarget(e), removed, this.cam.position) &&
+            s.fly
+          )
+            this.held.use(removed ? 1 : 0, performance.now())
+        }
+        if (!s.fly && e.button === 2) drag.click = use
+        else use()
+        return
+      }
+      if (e.button === 0 || (s.fly && e.button === 2)) {
+        if (e.altKey && !s.sampling && e.button === 0) this.sample(true)
+        const tool = clickTool(s, e.button, e.altKey || s.sampling)
         const hit = this.hit(e, tool)
         drag.tool = tool
         drag.painted = s.edit(hit, tool, false)
@@ -841,6 +925,8 @@ export class View {
       if (drag && drag.b !== 0) {
         const x = e.clientX - drag.x,
           y = e.clientY - drag.y
+        if (drag.click && Math.hypot(x, y) < 4) return
+        drag.click = null
         drag.x = e.clientX
         drag.y = e.clientY
         this.aimed = true
@@ -879,7 +965,16 @@ export class View {
       drag = null
       this.pressed = null
     }
-    window.addEventListener('pointerup', release)
+    window.addEventListener('pointerup', (e) => {
+      const click =
+        drag &&
+        e?.button === drag.b &&
+        Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4
+          ? drag.click
+          : null
+      release()
+      if (click && !s.menu) click()
+    })
     window.addEventListener('pointercancel', () => {
       this.lastMouse = null
       release()
@@ -901,7 +996,7 @@ export class View {
         if (e.ctrlKey || e.shiftKey)
           (s.editor.enabled ? s.editor : s).sizeBy(-d)
         else if (s.fly || e.altKey) {
-          const count = s.fly ? 8 : slotOrder.length
+          const count = s.fly ? 9 : slotOrder.length
           const i = slotOrder.indexOf(s.slot)
           s.setTool(slotOrder[(i + d + count) % count])
         } else {
@@ -921,6 +1016,7 @@ export class View {
       keys.delete(e.code)
       updateShift()
       if (e.code === 'KeyC') this.precision(false)
+      if (e.code === 'AltLeft' || e.code === 'AltRight') this.sample(false)
     })
     window.addEventListener('keydown', (e) => {
       if (this.transforming) return
@@ -938,6 +1034,16 @@ export class View {
       }
       const k = e.code,
         ctrl = e.ctrlKey || e.metaKey
+      if (
+        (k === 'AltLeft' || k === 'AltRight') &&
+        !ctrl &&
+        !s.menu &&
+        !s.editor.enabled
+      ) {
+        e.preventDefault()
+        this.sample(true)
+        return
+      }
       if (ctrl) {
         if (!['KeyZ', 'KeyY', 'KeyS', 'KeyD'].includes(k)) return
         e.preventDefault()
@@ -947,9 +1053,14 @@ export class View {
         return
       }
       if (k === 'Escape') {
+        if (s.from && !s.menu) {
+          s.from = null
+          s.refresh()
+          return
+        }
         if (s.fly) this.fly(false)
         else if (s.editor.enabled && !s.menu) s.editor.setKind('')
-        else if (s.focused && !s.menu) this.focus(true)
+        else if (s.focused && !s.menu) this.exitFocus()
         else {
           s.menu = ''
           s.ui()
@@ -987,6 +1098,10 @@ export class View {
         s.editor.remove()
         return
       }
+      if (k === 'Backquote') {
+        e.preventDefault()
+        s.setTool(11)
+      }
       if (k === 'KeyV') s.setTool(10)
       if (s.cylinder && !s.editor.enabled) {
         const { diameter, profile, axis, length } = s.round
@@ -1003,7 +1118,11 @@ export class View {
           })
         if (k === 'Semicolon' || k === 'Quote')
           s.setRound({
-            length: clamp(length + (k === 'Semicolon' ? -1 : 1), 1, 16),
+            length: clamp(
+              length + (k === 'Semicolon' ? -1 : 1),
+              1,
+              Math.max(16, length),
+            ),
           })
       }
       if (s.slope && !s.editor.enabled) {
@@ -1012,7 +1131,10 @@ export class View {
         if (k === 'KeyZ') s.turnSlope(2)
       }
       if (k === 'Tab') this.fly(!s.fly)
-      if (k === 'KeyF') this.focus(e.shiftKey || s.focused)
+      if (k === 'KeyF') {
+        if (s.focused || e.shiftKey) this.exitFocus()
+        else this.focus()
+      }
       if (k === 'Home') this.home()
       if (k === 'KeyY') {
         s.mouseSettings(s.sensitivity, !s.invertY)
@@ -1026,6 +1148,7 @@ export class View {
         s.grid = !s.grid
         s.refresh()
       }
+      if (k === 'KeyC' && s.fill) return
       if (k === 'KeyC' && s.fly && s.tool < 2) this.precision(true)
       else if (!s.editor.enabled && (k === 'KeyC' || k === 'KeyB'))
         s.menuOpen('color')

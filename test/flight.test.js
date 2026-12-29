@@ -132,7 +132,7 @@ test('build buttons, sample and other tools use the appropriate mode', () => {
     const s = { tool, fly: true }
     assert.equal(clickTool(s, 0, false), tool === 1 ? 0 : tool)
     assert.equal(clickTool(s, 2, false), 1)
-    assert.equal(clickTool(s, 1, false), 3)
+    assert.equal(clickTool(s, 1, false), 4)
     assert.equal(clickTool(s, 0, true), 3)
     assert.equal(clickTool({ ...s, fly: false }, 0, false), tool)
   }
@@ -382,6 +382,7 @@ test('Shift descends in flight and keeps wedges separate even when Space cancels
           yaw: 0,
           distance: 50,
           precision() {},
+          sample: View.prototype.sample,
         }
         View.prototype.input.call(view)
         const click = (shiftKey = false) =>

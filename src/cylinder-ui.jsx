@@ -1,10 +1,15 @@
 import React, { useMemo } from 'react'
 import { ChevronUp, Minus, Plus, RotateCcw, X } from 'lucide-react'
-import { profilePoints, crossAxes } from './cylinder.js'
+import {
+  profilePoints,
+  crossAxes,
+  resolveProfile,
+  maxDiameter,
+} from './cylinder.js'
 import { sectionPreview } from './cross-section.js'
 import { bitAt, bitCount } from './mesh.js'
 
-const names = ['Diamond', 'Bevel', 'Octagon']
+const names = ['Diamond', 'Bevel', 'Octagon', 'High']
 function ShapeIcon({ d, p }) {
   return (
     <svg aria-hidden="true" viewBox={`-0.15 -0.15 ${d + 0.3} ${d + 0.3}`}>
@@ -21,7 +26,8 @@ function ShapeIcon({ d, p }) {
   )
 }
 function Grid({ s }) {
-  const { diameter: d, profile: p, omit, axis } = s.round
+  const { diameter: d, profile, omit, axis } = s.round
+  const p = resolveProfile(d * s.size, profile)
   const { triangles, count, bits } = useMemo(
     () => sectionPreview(d, p, omit),
     [d, p, omit],
@@ -88,6 +94,9 @@ function Grid({ s }) {
 
 export function CylinderControls({ s }) {
   const { diameter: d, axis, length, profile: p, omit } = s.round
+  const actual = resolveProfile(d * s.size, p)
+  const first = Math.min(maxDiameter - 3, Math.max(2, d - 2))
+  const columns = Array.from({ length: 4 }, (_, i) => first + i)
   const open = s.menu === 'cylinders'
   const close = () => s.menuOpen('cylinders')
   return (
@@ -99,8 +108,8 @@ export function CylinderControls({ s }) {
         title="Cylinder profiles and cut cells"
         onClick={close}
       >
-        <ShapeIcon d={d} p={p} />
-        {names[p]} · {d}×{d}
+        <ShapeIcon d={d} p={actual} />
+        {p === 3 ? (actual === 3 ? '16 sides' : '8 sides') : names[p]} · {d}×{d}
         {omit.length ? ' *' : ''} <ChevronUp />
       </button>
       <button
@@ -136,16 +145,29 @@ export function CylinderControls({ s }) {
           <div className="row cylHeader">
             <strong>Cylinder</strong>
             <span>
-              Ø {d * s.size} × {length * s.size} bits
+              Ø {d * s.size} × {length * s.size} bits ·{' '}
+              {profilePoints(d, actual).length} sides
             </span>
             <button aria-label="Close cylinder settings" onClick={close}>
               <X />
             </button>
           </div>
+          <label className="roundDiameter">
+            Diameter
+            <input
+              type="range"
+              aria-label="Cylinder diameter"
+              min={2}
+              max={maxDiameter}
+              value={d}
+              onChange={(e) => s.setRound({ diameter: Number(e.target.value) })}
+            />
+            <span>{d} cells</span>
+          </label>
           <div className="cylConfig">
             <div className="profileGrid">
               <span>Profile</span>
-              {[2, 3, 4, 5].map((n) => (
+              {columns.map((n) => (
                 <span key={n}>
                   {n}×{n}
                 </span>
@@ -153,15 +175,22 @@ export function CylinderControls({ s }) {
               {names.map((name, j) => (
                 <React.Fragment key={j}>
                   <b>{name}</b>
-                  {[2, 3, 4, 5].map((n) => (
+                  {columns.map((n) => (
                     <button
                       key={n}
-                      title={name + ' · ' + n * s.size + ' bits wide'}
+                      title={
+                        name +
+                        ' · ' +
+                        n * s.size +
+                        ' bits wide · ' +
+                        profilePoints(n, resolveProfile(n * s.size, j)).length +
+                        ' sides'
+                      }
                       aria-label={name + ' ' + n + ' by ' + n}
                       aria-pressed={j === p && n === d}
                       onClick={() => s.setRound({ diameter: n, profile: j })}
                     >
-                      <ShapeIcon d={n} p={j} />
+                      <ShapeIcon d={n} p={resolveProfile(n * s.size, j)} />
                     </button>
                   ))}
                 </React.Fragment>
@@ -180,7 +209,13 @@ export function CylinderControls({ s }) {
                 {name}
               </button>
             ))}
-            <span>Cut or restore a cell along the full length.</span>
+            <span>
+              {d * d * length * s.size ** 3 > 2097152
+                ? 'Reduce length or bit size to place.'
+                : p === 3 && actual === 2
+                  ? 'High uses 16 sides from 6 bits across.'
+                  : 'Cut or restore a cell along the full length.'}
+            </span>
           </div>
         </div>
       )}

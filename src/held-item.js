@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { resolvedRound } from './cylinder.js'
 import { sectionMesh } from './cross-section.js'
 import { wedge, orientations } from './ramp.js'
 import { CHECKER, checker, mapBrush } from './checker.js'
@@ -229,11 +230,12 @@ export class HeldItem {
     this.rest.visible = index === 0
     this.shaft.visible = index !== 0
     if (s.cylinder) {
-      const { diameter, profile, length, axis } = s.round
+      const round = resolvedRound(s.round, s.size)
+      const { diameter, profile, length, axis } = round
       const id = [diameter, profile, length, axis, ...s.round.omit].join()
       if (id !== this.roundId) {
         this.roundGeometry?.dispose()
-        const geo = sectionMesh(s.round)
+        const geo = sectionMesh(round)
         const scale = 1 / Math.max(diameter, length)
         geo.scale(scale, scale, scale)
         this.roundId = id

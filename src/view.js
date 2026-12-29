@@ -10,6 +10,7 @@ import { FaceGrid } from './face-grid.js'
 import { Daylight } from './daylight.js'
 import { surfaceHit } from './placement.js'
 import { vec, quat } from './project.js'
+import { maxDiameter, profiles } from './cylinder.js'
 import { HeldItem } from './held-item.js'
 
 const V = T.Vector3,
@@ -954,10 +955,15 @@ export class View {
       if (s.cylinder && !s.editor.enabled) {
         const { diameter, profile, axis, length } = s.round
         if (k === 'KeyR') s.setRound({ axis: (axis + 1) % 3 })
-        if (k === 'KeyP') s.setRound({ profile: (profile + 1) % 3 })
+        if (k === 'KeyP')
+          s.setRound({ profile: (profile + 1) % profiles.length })
         if (k === 'Comma' || k === 'Period')
           s.setRound({
-            diameter: clamp(diameter + (k === 'Comma' ? -1 : 1), 2, 5),
+            diameter: clamp(
+              diameter + (k === 'Comma' ? -1 : 1),
+              2,
+              maxDiameter,
+            ),
           })
         if (k === 'Semicolon' || k === 'Quote')
           s.setRound({

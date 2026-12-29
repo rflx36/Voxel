@@ -1,5 +1,7 @@
 import {
   profiles,
+  resolveProfile,
+  maxDiameter,
   isCylinder,
   cylinderSpec,
   orientSection,
@@ -27,8 +29,17 @@ const piece = {
   at,
   shape: z.enum(['cube', 'wedge', 'corner_wedge', 'circle', 'cylinder']),
   omit: z
-    .array(z.array(z.int().min(0).max(4)).length(2))
-    .max(25)
+    .array(
+      z
+        .array(
+          z
+            .int()
+            .min(0)
+            .max(maxDiameter - 1),
+        )
+        .length(2),
+    )
+    .max(maxDiameter ** 2)
     .optional()
     .describe(
       'Skip [u,v] cross-section cells along the length. Axes are YZ for X, XZ for Y, XY for Z.',
@@ -36,7 +47,7 @@ const piece = {
   diameter: z
     .int()
     .min(2)
-    .max(5)
+    .max(maxDiameter)
     .optional()
     .describe('Circle or cylinder width in size steps, default 2.'),
   length: z
@@ -48,7 +59,9 @@ const piece = {
   profile: z
     .enum(profiles)
     .optional()
-    .describe('Circle or cylinder cross section. Default octagon.'),
+    .describe(
+      'Default high uses 16 sloped sides at 6 bits across and above, otherwise an octagon.',
+    ),
   axis: z
     .enum(['x', 'y', 'z', 'X', 'Y', 'Z'])
     .optional()
@@ -207,7 +220,7 @@ function applyBrush(g, c, budget) {
       size,
       diameter,
       axis,
-      profiles.indexOf(c.profile ?? 'octagon'),
+      resolveProfile(size * diameter, profiles.indexOf(c.profile ?? 'high')),
       c.length ?? 1,
       omit,
     )

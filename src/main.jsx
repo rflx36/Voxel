@@ -784,10 +784,11 @@ function Help() {
         </p>
         <p>
           Press V for cylinders. Open the profile above the hotbar to choose a
-          2–5 cell diameter and cut out cells. Q and E scale the whole stamp.
-          Stack on a matching cap to extend it. Hold Shift to bypass centering.
-          Right-click in flight to carve the held shape, including its rotation
-          and cut cells. Select 2 for square cuts.
+          2–24 cell diameter and cut out cells. High switches from 8 to 16 sides
+          at 6 bits across. Q and E scale the whole stamp. Stack on a matching
+          cap to extend it. Hold Shift to bypass centering. Right-click in
+          flight to carve the held shape, including its rotation and cut cells.
+          Select 2 for square cuts.
         </p>
         <p>
           Each block holds 16 × 16 × 16 bits. Q halves brush size and movement

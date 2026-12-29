@@ -48,7 +48,7 @@ export class Studio {
   active = 0
   tool = 0
   cylinder = false
-  round = { diameter: 2, axis: 1, profile: 2, length: 1, omit: [] }
+  round = { diameter: 2, axis: 1, profile: 3, length: 1, omit: [] }
   slope = false
   separateSlope = false
   direction = 0
@@ -370,6 +370,10 @@ export class Studio {
     }
     if (tool === 2 && this.mode === CHECKER) this.selectMode(1)
     const current = liveBits(g)
+    if (hit.cylinder && hit.cylinder.dims.reduce((a, b) => a * b) > 2097152) {
+      this.toast('Reduce cylinder length or bit size to fit the brush limit')
+      return false
+    }
     const bits = brush(
       current,
       base,

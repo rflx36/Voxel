@@ -1,7 +1,7 @@
 import { Vector3, Quaternion, Matrix4 } from 'three'
 import { pickedPaint } from './paint.js'
 import { liveBits } from './project.js'
-import { isCylinder, cylinderSpec } from './cylinder.js'
+import { isCylinder, cylinderSpec, resolvedRound } from './cylinder.js'
 import { sectionInsets } from './cross-section.js'
 import { planSlope } from './slope-placement.js'
 import {
@@ -225,7 +225,8 @@ export function surfaceHit(
   let cylinder,
     contactInset = 0
   if ((tool === 0 || shapedCarve) && s.cylinder) {
-    const { diameter, axis: along, profile, length } = s.round
+    const round = resolvedRound(s.round, w)
+    const { diameter, axis: along, profile, length } = round
     cylinder = cylinderSpec(w, diameter, along, profile, length, s.round.omit)
     const { dims, params } = cylinder
     const cap =
@@ -259,7 +260,7 @@ export function surfaceHit(
     }
     if (along !== axis && cylinder.skip.size && !cap) {
       const inset =
-        sectionInsets(s.round)[axis === cylinder.u ? 0 : 1][
+        sectionInsets(round)[axis === cylinder.u ? 0 : 1][
           target.sign > 0 ? 0 : 1
         ] * w
       contactInset = Math.floor(inset + epsilon)

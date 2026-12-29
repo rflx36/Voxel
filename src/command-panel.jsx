@@ -115,11 +115,12 @@ export function CommandPanel({ s }) {
             overwrite occupied boxes.
           </p>
           <p>
-            <b>circle · cylinder</b> — Diameter 2–5 in size steps (default 1
-            bit). Choose profile diamond, bevel or octagon and axis x, y or z.
-            Circle is one layer. Cylinder takes length in steps. To make a pipe,
-            use diameter 3 and omit [[1,1]]. Coordinates start at zero on the
-            YZ, XZ or XY grid respectively.
+            <b>circle · cylinder</b> — Diameter 2–24 in size steps (default 1
+            bit). Choose axis x, y or z and profile diamond, bevel, octagon or
+            high. High is the default. It uses 16 sides from 6 bits across and 8
+            sides below that. Circle is one layer. Cylinder takes length in
+            steps. To make a pipe, use diameter 3 and omit [[1,1]]. Coordinates
+            start at zero on the YZ, XZ or XY grid respectively.
           </p>
           <p>
             <b>delete · paint</b> — Use at and extent [width,height,depth] in

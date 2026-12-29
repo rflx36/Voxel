@@ -1,6 +1,13 @@
 // Cylinder cuts are seven integers: min XYZ, diameter and length in bits,
 // extrusion axis and profile index. The cross section stays fixed along the axis.
-export const profiles = ['diamond', 'bevel', 'octagon']
+export const profiles = ['diamond', 'bevel', 'octagon', 'high']
+export const maxDiameter = 24
+export const resolveProfile = (width, profile) =>
+  profile === 3 && width < 6 ? 2 : profile
+export function resolvedRound(round, size) {
+  const profile = resolveProfile(round.diameter * size, round.profile)
+  return profile === round.profile ? round : { ...round, profile }
+}
 export const isCylinder = (r) => r?.length === 7
 export const cylinderSize = (r) => {
   const extent = [r[3], r[3], r[3]]
@@ -50,9 +57,13 @@ export function validCylinder(r) {
     axis < 3 &&
     profile >= 0 &&
     profile < profiles.length &&
+    resolveProfile(width, profile) === profile &&
     height >= 1 &&
     height <= 1024 &&
-    [1, 2, 4, 8, 16].some((size) => [2, 3, 4, 5].includes(width / size))
+    [1, 2, 4, 8, 16].some(
+      (size) =>
+        width % size === 0 && width / size >= 2 && width / size <= maxDiameter,
+    )
   )
 }
 // Points ordered around the cap. Preserve the grid-aligned chamfers at 3 and 4.
@@ -61,17 +72,25 @@ export function profilePoints(width, profile) {
   const flat =
     h - width * (width % 3 === 0 ? 1 / 3 : width % 5 === 0 ? 0.3 : 0.25)
   const quarter =
-    profile === 0
-      ? [[h, 0]]
-      : profile === 1
-        ? [
-            [h, flat],
-            [flat, h],
-          ]
-        : [
-            [h, 0],
-            [h * Math.SQRT1_2, h * Math.SQRT1_2],
-          ]
+    // The lab magnifier uses these four slope endpoints in each quadrant.
+    profile === 3
+      ? [
+          [12, 2],
+          [10, 7],
+          [7, 10],
+          [2, 12],
+        ].map(([x, y]) => [(x * width) / 24, (y * width) / 24])
+      : profile === 0
+        ? [[h, 0]]
+        : profile === 1
+          ? [
+              [h, flat],
+              [flat, h],
+            ]
+          : [
+              [h, 0],
+              [h * Math.SQRT1_2, h * Math.SQRT1_2],
+            ]
   const points = []
   for (let n = 0; n < 4; n++) {
     for (const [x, y] of quarter) points.push([h + x, h + y])
@@ -113,7 +132,7 @@ export function cylinderPlanes(r) {
         offset - normal[0] * x - normal[1] * y - normal[2] * z,
       low: Math.min(0, normal[a]) + Math.min(0, normal[b]) + 1e-9,
       high: Math.max(0, normal[a]) + Math.max(0, normal[b]) - 1e-9,
-      density: r[6] === 2 ? 8 : 1,
+      density: r[6] >= 2 ? 8 : 1,
     })
   }
   return planes

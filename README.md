@@ -66,7 +66,7 @@ Aim near the high end of an intact matching incline to raise it or near the low 
 
 ## Circles and cylinders
 
-Press **V**. In free cursor mode, click the profile name above the hotbar. Pick a column from **2×2** through **5×5** and a row for a diamond, a flat-sided bevel or a point-up octagon. The large grid shows the actual cap triangles. Click a cell to cut or restore it along the entire length. The triangle count covers the full isolated stamp. Choose another profile or diameter to reset the cuts.
+Press **V**. In free cursor mode, click the profile name above the hotbar. Set a **2–24 cell** diameter with the slider or comma and period. **High** automatically uses the magnifier’s 16-sided sloped rim at 6 bits across or wider. Below 6 bits it uses an octagon. A 3-cell stamp at 2 bits per cell reaches the threshold. Choose Diamond, Bevel or Octagon to keep a simpler shape at any size. The large grid shows the actual cap triangles. Click a cell to cut or restore it along the entire length. The triangle count covers the full isolated stamp. Choose another profile or diameter to reset the cuts.
 
 **Q / E** scale each cell and the length step together. A 3×3 profile at 2 bits spans 6 bits. Length 1 makes a disk. Raise **L** up to 16 steps for a cylinder. **R** changes its axis. Aim at a matching cap to extend a pipe in the same group. Hold Shift to bypass cap alignment. Right-click in flight to cut a matching profile. Select **2** for individual square cuts. Check the merged triangles in **Clay + Wire**.
 
@@ -143,7 +143,7 @@ Try the [copper pipe](examples/pipe.json) or [profile study](examples/cylinders.
 ]
 ```
 
-- `diameter` is 2–5 cells, default 2. `profile` accepts `diamond`, `bevel` or `octagon` (default). `axis` defaults to `y`.
+- `diameter` is 2–24 cells, default 2. `profile` accepts `diamond`, `bevel`, `octagon` or `high` (default). High uses 16 sides when `diameter × size` reaches 6 bits and 8 below that. `axis` defaults to `y`.
 - A `circle` is one cell deep. A `cylinder` accepts `length` in cells, default 1 and maximum 1,024 bits after scaling. Use `count` with `fill` to tile the final bounding box in XYZ.
 - `omit` skips zero-based cell pairs along the whole length. Read pairs as YZ for X, XZ for Y or XY for Z, starting at the minimum corner before rotation. Piece rotation turns the mask with the axis. Use `delete` for a cut of limited depth.
 

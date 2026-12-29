@@ -150,7 +150,7 @@ test('a held wedge on its incline removes that wedge and preserves the block und
 test('round right-click cuts from the hit plane inward on all six sides and preserves omitted cells', () => {
   for (let axis = 0; axis < 3; axis++)
     for (const sign of [-1, 1])
-      for (const profile of [0, 1, 2]) {
+      for (const profile of [0, 1, 2, 3]) {
         const round = { axis, diameter: 3, length: 2, profile, omit: [[1, 1]] }
         const { s, click } = fixture(cube(8), {
           size: 2,
@@ -173,7 +173,7 @@ test('round right-click cuts from the hit plane inward on all six sides and pres
         assert.equal(bitAt(s.current.bits, ...p), tint)
         p[(axis + 1) % 3] = 1
         assert.equal(bitAt(s.current.bits, ...p), undefined)
-        const area = [18, 28, 36 * Math.SQRT1_2][profile]
+        const area = [18, 28, 36 * Math.SQRT1_2, 454 / 16][profile]
         near(measure(s.current.bits).volume, 512 - (area - 4) * 4)
       }
 })

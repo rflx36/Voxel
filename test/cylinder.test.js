@@ -31,7 +31,7 @@ function measure(g) {
 }
 test('all profiles scale on each axis and matching sections merge at the minimum prism triangle count', () => {
   for (const [id, profile] of profiles.entries())
-    for (const diameter of [2, 3, 4, 5]) {
+    for (const diameter of id === 3 ? [6, 7, 12] : [2, 3, 4, 5, 6]) {
       const points = profilePoints(diameter, id)
       const area = points.reduce((sum, [x, y], i) => {
         const [u, v] = points[(i + 1) % points.length]
@@ -64,7 +64,7 @@ test('all profiles scale on each axis and matching sections merge at the minimum
     }
 })
 test('a hollow stamp and a later cut produce the same open pipe and persist through paint and save', () => {
-  const stamp = { diameter: 3, length: 3, size: 2 }
+  const stamp = { diameter: 3, length: 3, size: 2, profile: 'octagon' }
   const g = build({ ...stamp, omit: [[1, 1]] })
   const cut = { op: 'delete', at: [2, 0, 2], extent: [2, 6, 2] }
   const carved = build(stamp, cut)
@@ -172,10 +172,48 @@ test('a sideways cylinder rests on the remaining row and shows the length of its
   const xs = traceTarget(hit.target).filter((_, i) => i % 3 === 0)
   assert.equal(Math.max(...xs) - Math.min(...xs), 4 / 3)
 })
+test('high detail uses the magnifier slopes from six physical bits and keeps explicit low profiles', () => {
+  assert.deepEqual(profilePoints(24, 3).slice(0, 4), [
+    [24, 14],
+    [22, 19],
+    [19, 22],
+    [14, 24],
+  ])
+  for (const [diameter, size, sides] of [
+    [2, 2, 8],
+    [5, 1, 8],
+    [3, 2, 16],
+    [6, 1, 16],
+    [2, 4, 16],
+    [24, 1, 16],
+  ]) {
+    const g = build({ diameter, size, shape: 'circle' })
+    const back = load(save({ name: 'Rim', groups: [g] }, 0)).groups[0]
+    assert.equal(measure(back).tris, 4 * sides - 4)
+    assert.equal(
+      measure(build({ diameter, size, profile: 'octagon' })).tris,
+      28,
+    )
+  }
+  const cut = build({
+    diameter: 6,
+    omit: [
+      [5, 2],
+      [5, 3],
+    ],
+  })
+  assert.equal(
+    measure(cut).tris,
+    sectionPreview(6, 3, [
+      [5, 2],
+      [5, 3],
+    ]).count,
+  )
+})
 test('invalid diameters, lengths, masks, and locked groups are rejected', () => {
   for (const attr of [
     { diameter: 1 },
-    { diameter: 6 },
+    { diameter: 25 },
     { length: 1025 },
     { length: 100, size: 16 },
     { shape: 'circle', length: 2 },

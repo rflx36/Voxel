@@ -184,7 +184,7 @@ export function subtractCut(old, stamp, p, cache) {
 
 // Cancel interior edges before triangulating the union. A plane can span
 // several different brushes, and may acquire holes after a carve.
-export function triangulatePatches(patches, emit, carved = false) {
+export function triangulatePatches(patches, emit, onFailure) {
   const nodes = new Map(),
     edges = new Map()
   const intern = (p) => {
@@ -212,10 +212,10 @@ export function triangulatePatches(patches, emit, carved = false) {
       a = b
     }
   }
-  // A subtraction can divide one side of a shared edge into smaller
-  // segments. Split its opposite at the same points before tracing loops.
+  // A clipped bit can meet a full edge partway along it, even without
+  // a carve. Split both sides at the same points to cancel the seam.
   // Each patch fits in one projected bit, so only inspect nearby endpoints.
-  if (carved && edges.size > 1) {
+  if (edges.size > 1) {
     const nearby = new Map()
     const bucket = (x, y) => x + y * 131072
     for (const p of edges.keys()) {
@@ -274,6 +274,7 @@ export function triangulatePatches(patches, emit, carved = false) {
   const outer = [],
     holes = []
   const fallback = () => {
+    if (onFailure) return onFailure()
     for (const p of patches)
       for (let i = 2; i < p.length; i++) emit(p[0], p[i - 1], p[i])
   }
@@ -319,7 +320,11 @@ export function triangulatePatches(patches, emit, carved = false) {
     // The tip of a wedge can touch the outline at just one vertex.
     // Test an edge midpoint to avoid classifying that tip as outside.
     const p = hole[0].clone().lerp(hole[1], 0.5)
-    const owner = outer.find(({ ring }) => {
+    // An exposed island inside a hole (such as a pipe bore) may touch
+    // that midpoint. Only a larger contour can contain the hole.
+    const holeArea = -ShapeUtils.area(hole)
+    const owner = outer.find(({ ring, size }) => {
+      if (size <= holeArea) return false
       let inside = false
       for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
         const a = ring[i],
@@ -337,13 +342,33 @@ export function triangulatePatches(patches, emit, carved = false) {
   }
   const triangles = []
   let total = 0
-  for (const { ring, holes } of outer) {
+  for (const { ring, holes, size } of outer) {
     const pts = ring.concat(...holes)
-    for (const ids of ShapeUtils.triangulateShape(ring, holes)) {
-      const tri = ids.map((i) => pts[i])
-      total += ShapeUtils.area(tri)
-      triangles.push(tri)
+    const expected = holes.reduce(
+      (sum, hole) => sum + ShapeUtils.area(hole),
+      size,
+    )
+    // Ear clipping can miss a sliver when bridges between aligned holes
+    // coincide. Retry from a perpendicular direction using the same vertices.
+    const start = triangles.length
+    let covered
+    for (const rotate of [false, true]) {
+      triangles.length = start
+      covered = 0
+      const project = (loop) =>
+        rotate ? loop.map((p) => new Vector2(p.y, -p.x)) : loop
+      for (const ids of ShapeUtils.triangulateShape(
+        project(ring),
+        rotate ? holes.map(project) : holes,
+      )) {
+        const tri = ids.map((i) => pts[i])
+        covered += ShapeUtils.area(tri)
+        triangles.push(tri)
+      }
+      if (Math.abs(covered - expected) <= eps * pts.length) break
     }
+    if (Math.abs(covered - expected) > eps * pts.length) return fallback()
+    total += covered
   }
   if (Math.abs(total - area) > eps * patches.length) return fallback()
   for (const tri of triangles) emit(...tri)

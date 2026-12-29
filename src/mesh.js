@@ -191,12 +191,7 @@ function buildGeometry(bits, mergeColors) {
   // fine detail, only subdivide visible faces and the mixed cells themselves.
   const cuts = bits.cuts
   const cutCells = new Set()
-  let carved = false
-  if (cuts)
-    for (const [id, cut] of cuts) {
-      cutCells.add(Math.floor(id / 8))
-      if (cut.holes) carved = true
-    }
+  if (cuts) for (const id of cuts.keys()) cutCells.add(Math.floor(id / 8))
   const inclines = new Map()
   let unit = cuts?.size ? 1 : 2
   for (const c of bits.values())
@@ -261,9 +256,11 @@ function buildGeometry(bits, mergeColors) {
                 const { normal, intercept } = plane
                 const patches = inclinePatches(own, p, plane)
                 if (!patches.length) continue
+                // Equivalent planes from different brush origins may differ
+                // by floating-point noise. Use the contour welding tolerance.
                 const id = [
-                  ...normal,
-                  intercept,
+                  ...normal.map((n) => Math.round(n * 1e10)),
+                  Math.round(intercept * normal[plane.projection] * 1e7),
                   mergeColors ? 0 : color,
                 ].join()
                 if (!inclines.has(id))
@@ -276,6 +273,21 @@ function buildGeometry(bits, mergeColors) {
                   })
                 const incline = inclines.get(id)
                 if (color !== incline.tint) incline.mixed = true
+                // At 45 degrees a cylinder and a wedge may project the same
+                // face onto different axes. Trace both in the first frame.
+                if (plane.projection !== incline.plane.projection) {
+                  const { u, v, projection, drive, shear } = plane
+                  const point = []
+                  for (const poly of patches) {
+                    for (const q of poly) {
+                      point[u] = q.x
+                      point[v] = q.y
+                      point[projection] = intercept + shear * point[drive]
+                      q.set(point[incline.plane.u], point[incline.plane.v])
+                    }
+                    if (ShapeUtils.area(poly) < 0) poly.reverse()
+                  }
+                }
                 incline.patches.push(...patches)
               }
             // Adjacent cells clipped by the same solid have identical shared faces.
@@ -330,11 +342,23 @@ function buildGeometry(bits, mergeColors) {
         vertex(side < 3 ? x : w)
       }
       if (patches) {
+        const clippedCount = patches.length
         for (const k of cells) {
           const x = planeX(k)
           patches.push(square(x, (k - x) / S))
         }
-        triangulatePatches(patches, emit, carved)
+        // A pathological cutout must not force the whole wall back to
+        // individual squares. Preserve the grid contour as a separate union.
+        triangulatePatches(
+          patches,
+          emit,
+          cells.size
+            ? () => {
+                triangulate(cells, emit)
+                triangulatePatches(patches.slice(0, clippedCount), emit)
+              }
+            : undefined,
+        )
       } else triangulate(cells, emit)
       if (mixed) {
         p[a] = at * unit - (n[a] > 0 ? 1 : 0)
@@ -360,21 +384,17 @@ function buildGeometry(bits, mergeColors) {
     const start = pos.length
     const { projection, drive, u, v, intercept, shear } = plane
     const p = [0, 0, 0]
-    triangulatePatches(
-      patches,
-      (a, b, c) => {
-        for (const point of normal[projection] > 0 ? [a, b, c] : [a, c, b]) {
-          p[u] = point.x
-          p[v] = point.y
-          p[projection] = intercept + shear * p[drive]
-          pos.push(...p)
-          norm.push(...normal)
-          rgb.push(shade.r, shade.g, shade.b)
-          uv.push(point.x / 2, point.y / 2)
-        }
-      },
-      carved,
-    )
+    triangulatePatches(patches, (a, b, c) => {
+      for (const point of normal[projection] > 0 ? [a, b, c] : [a, c, b]) {
+        p[u] = point.x
+        p[v] = point.y
+        p[projection] = intercept + shear * p[drive]
+        pos.push(...p)
+        norm.push(...normal)
+        rgb.push(shade.r, shade.g, shade.b)
+        uv.push(point.x / 2, point.y / 2)
+      }
+    })
     if (mixed) {
       // Subdivide only the slope's run so intersections with intermediate
       // bit layers land on exact texel boundaries, even on long wedges.

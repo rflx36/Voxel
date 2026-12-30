@@ -1,3 +1,5 @@
+import { poseFor } from './presets.js'
+import { PresetPreview } from './preset-preview.js'
 import { MarqueePreview } from './marquee-preview.js'
 import { FillPreview, fillCorner } from './fill.js'
 import { ComponentEdit } from './component-edit.js'
@@ -37,7 +39,7 @@ const blackWire = new T.MeshBasicMaterial({
   color: 0x000000,
   depthWrite: false,
 })
-const slotOrder = [0, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7]
+const slotOrder = [0, 8, 9, 10, 11, 12, 13, 1, 2, 3, 4, 5, 6, 7]
 
 // Flight holds a steady pace after focusing. Orbit navigation also respects
 // camera distance. Both scale all three axes by the current brush size.
@@ -176,7 +178,8 @@ export class View {
     }
     this.region = new FillPreview(canvas)
     this.marquee = new MarqueePreview()
-    this.scene.add(this.region, this.marquee)
+    this.presetPreview = new PresetPreview()
+    this.scene.add(this.region, this.marquee, this.presetPreview)
     this.cursor = new T.Group()
     const cube = new T.BoxGeometry(1, 1, 1)
     const outline = new BrushOutline(cube)
@@ -353,6 +356,7 @@ export class View {
     ctl.setRotationSnap(null)
     ctl.setSpace('world')
     ctl.setSize(0.85)
+    if (!s.presetMode || !s.preset) this.presetPreview.reset()
     edit.sync()
     this.marquee.sync(
       s.selection,
@@ -583,6 +587,7 @@ export class View {
     else this.ruler.display()
     this.faceGrid.visible = false
     this.region.hide()
+    this.presetPreview.visible = false
     if (
       !clean &&
       (s.fill || s.marquee) &&
@@ -594,7 +599,11 @@ export class View {
       !this.hover
     )
       this.region.show(s.from, null, s.size, cam, s.fillShape, s.fillDirection)
-    if (s.fly && (this.aimed || s.fill || s.marquee || s.sampling) && !clean)
+    if (
+      s.fly &&
+      (this.aimed || s.fill || s.marquee || s.presetMode || s.sampling) &&
+      !clean
+    )
       this.preview()
     if (!s.fly && !clean && this.hover && !this.transforming)
       this.preview(this.hover)
@@ -696,6 +705,12 @@ export class View {
       this.ruler,
     )
   }
+  presetPose(e) {
+    const { s } = this
+    const hit = this.hit(e, 0)
+    if (s.preset && hit)
+      return poseFor(s.groups, s.preset, hit, s.presetTurns, s.presetAlign)
+  }
   fillTarget(e) {
     if (this.s.marquee) {
       // Take the occupied side of a face, even when the second click is RMB.
@@ -724,6 +739,10 @@ export class View {
     )
       return
     if (s.selection) return
+    if (s.presetMode && !s.sampling) {
+      this.presetPreview.show(s, this.presetPose(e))
+      return
+    }
     if ((s.fill || s.marquee) && !s.sampling) {
       this.region.show(
         s.from,
@@ -981,6 +1000,11 @@ export class View {
         else drag.click = () => s.copyShape(this.hit(e, 4))
         return
       }
+      if (s.presetMode && !s.sampling && !e.altKey && !s.editor.enabled) {
+        if (e.button === 0 && s.stamp(this.presetPose(e)) && s.fly)
+          this.held.use(0, performance.now())
+        return
+      }
       if (e.button === 2 && (s.sampling || e.altKey)) return
       if (
         (s.fill || s.marquee) &&
@@ -1109,7 +1133,7 @@ export class View {
         if (e.ctrlKey || e.shiftKey)
           (s.editor.enabled ? s.editor : s).sizeBy(-d)
         else if (s.fly || e.altKey) {
-          const count = s.fly ? 10 : slotOrder.length
+          const count = s.fly ? slotOrder.indexOf(5) : slotOrder.length
           const i = slotOrder.indexOf(s.slot)
           s.setTool(slotOrder[(i + d + count) % count])
         } else {
@@ -1138,6 +1162,7 @@ export class View {
         if (e.key === 'Escape') this.rulerMenu('close')
         return
       }
+      if (s.menu === 'presets') return
       if (s.menu === 'commands') {
         if (e.key === 'Escape') s.menuOpen('commands')
         return
@@ -1226,8 +1251,16 @@ export class View {
         e.preventDefault()
         s.setTool(11)
       }
+      if (s.presetMode && !s.editor.enabled && !s.sampling) {
+        if (k === 'KeyP') return s.openPresets()
+        if (k === 'KeyO') return s.cycleOverlap()
+        if (k === 'KeyL') return s.toggleAlignment()
+        if (k === 'KeyC') return
+      }
       if (k === 'KeyM') s.setTool(12)
       if (k === 'KeyV') s.setTool(10)
+      if (k === 'KeyP' && !s.fill && !s.cylinder && !s.sampling)
+        return s.setTool(13)
       if (k === 'KeyP' && s.fill && !s.editor.enabled && !s.sampling)
         s.setFillShape()
       if (s.cylinder && !s.editor.enabled) {

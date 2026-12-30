@@ -65,6 +65,24 @@ function grip() {
   return model(pieces)
 }
 
+function hammer() {
+  return model([
+    [0, 3.7, 0, 2, 19, 2, oak],
+    [-0.52, 7.7, 1.02, 0.65, 5.5, 0.14, 0xe99848],
+    [0, -4.1, 0, 2.45, 3.4, 2.45, leather],
+    [0, -5.9, 0, 2.55, 0.6, 2.55, brass],
+    [0, 10.3, 0, 2.7, 1, 2.7, brass],
+    [0, 13, 0, 9.8, 4.6, 4.6, 0x526480],
+    [0, 14.85, 0, 9.9, 0.7, 4.7, steel],
+    ...[-1, 1].flatMap((sign) => [
+      [sign * 4.95, 13, 0, 1.45, 5.3, 5.3, steel],
+      [sign * 3.7, 13, 0, 0.55, 4.75, 4.75, brass],
+    ]),
+    [0, 13, 2.34, 2.5, 2.5, 0.25, black],
+    [0, 13, 2.53, 1.45, 1.45, 0.2, rose],
+  ])
+}
+
 function pickaxe() {
   const p = [
     [0, 4, 0, 1.95, 21, 1.95, oak],
@@ -162,7 +180,7 @@ export class HeldItem {
   block = new T.Mesh(this.box, this.solid)
   rest = palm()
   fist = grip()
-  tools = [this.block, pickaxe(), brush(), pipette()]
+  tools = [this.block, pickaxe(), brush(), pipette(), hammer()]
   paint = new T.Mesh(cube, new T.MeshLambertMaterial())
   action = null
   bob = 0
@@ -277,8 +295,12 @@ export class HeldItem {
       )
       if (t >= 1) this.action = null
     }
-    const index = s.sampling ? 3 : (this.action?.tool ?? s.tool)
-    const visible = index < 4
+    const index = s.sampling
+      ? 3
+      : s.presetMode
+        ? 4
+        : (this.action?.tool ?? s.tool)
+    const visible = index < 4 || !!s.presetMode
     this.hand.visible = visible
     if (!visible) return animating
     const u = this.unit
@@ -304,7 +326,7 @@ export class HeldItem {
     this.block.scale.setScalar(size)
     this.brushPivot.position.set(-1.6, 1.72 + size * 0.62, -0.5)
     const swing = Math.sin(Math.PI * t) ** 2
-    const pick = index === 1
+    const pick = index === 1 || index === 4
     const motion = moving || this.bob > 0
     this.bob = T.MathUtils.damp(this.bob, moving ? 1 : 0, 14, dt)
     if (this.bob < 0.005 && !moving) this.bob = 0

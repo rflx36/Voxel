@@ -6,7 +6,7 @@ import { BORE, isCylinder } from './cylinder.js'
 // A partial bit is the intersection of its unit box and its cut planes.
 // Move the planes with the cell, including the bore or any later carving.
 // No bit outside the sample is ever added, even if a plane extends past it.
-function cutTransform(transform) {
+export function cutTransform(transform) {
   const moved = new Map()
   return function apply(cut) {
     if (!cut) return cut
@@ -61,11 +61,10 @@ function fragment(copy, size) {
 // In each turn the positive A axis goes to B, and B goes to negative A.
 // R follows the editor's clockwise Y convention. Work entirely in the
 // copied cell's local grid, including cut origins outside its bounds.
-export function rotateCell(copy, size, axis) {
-  if (!copy.mesh) return copy
+export function turnCuts(size, axis) {
   const a = axis === 1 ? 0 : (axis + 1) % 3
   const b = 3 - axis - a
-  const rotate = cutTransform((r) => {
+  return cutTransform((r) => {
     const next = r.slice()
     next[a] = size - r[b] - dimensions(r)[b]
     next[b] = r[a]
@@ -98,6 +97,13 @@ export function rotateCell(copy, size, axis) {
     }
     return next
   })
+}
+
+export function rotateCell(copy, size, axis) {
+  if (!copy.mesh) return copy
+  const a = axis === 1 ? 0 : (axis + 1) % 3
+  const b = 3 - axis - a
+  const rotate = turnCuts(size, axis)
   const bits = brush(new Map(), [0, 0, 0], size, 0xffffff, 'Place', null, {
     sample(i, j, k) {
       // Inverse-map the destination bit, then rotate its clipping planes.

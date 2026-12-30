@@ -39,6 +39,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { rulerDefaults, rulerLimits } from './avatar-ruler.js'
+import { PresetControls, PresetLibrary } from './preset-ui.jsx'
 import { MarqueeActions } from './marquee-ui.jsx'
 import { fillShapes } from './fill.js'
 import { orientations } from './ramp.js'
@@ -479,6 +480,9 @@ function Groups() {
           >
             <Trash2 />
           </Button>
+          <Button tip="Add as preset" onClick={() => s.savePreset()}>
+            <Plus />
+          </Button>
         </div>
       </Menu>
     </section>
@@ -743,19 +747,21 @@ function ColorPicker() {
   )
 }
 function BrushTurns() {
-  const name = s.fillSlope
-    ? 'slope fill'
-    : s.cylinder
-      ? s.round.hollow
-        ? 'pipe'
-        : 'cylinder'
-      : s.fragment
-        ? 'copied cell'
-        : s.corner
-          ? 'corner wedge'
-          : s.slope
-            ? 'slope'
-            : 'cube'
+  const name = s.presetMode
+    ? 'preset'
+    : s.fillSlope
+      ? 'slope fill'
+      : s.cylinder
+        ? s.round.hollow
+          ? 'pipe'
+          : 'cylinder'
+        : s.fragment
+          ? 'copied cell'
+          : s.corner
+            ? 'corner wedge'
+            : s.slope
+              ? 'slope'
+              : 'cube'
   const { axis, sign, run, way } =
     orientations[s.fillSlope ? s.fillDirection : s.direction]
   const label = (i, dir) => (dir > 0 ? '+' : '−') + 'XYZ'[i]
@@ -779,7 +785,7 @@ function BrushTurns() {
     </div>
   )
 }
-const slotKey = (i) => ['V', '`', 'M'][i - 10] ?? (i + 1) % 10
+const slotKey = (i) => ['V', '`', 'M', 'P'][i - 10] ?? (i + 1) % 10
 function Bar() {
   const g = s.current,
     transform = s.tool >= 5
@@ -791,9 +797,15 @@ function Bar() {
       ) : s.selection ? (
         <MarqueeActions s={s} />
       ) : (
-        <div className="settings panel row">
+        <div
+          className={
+            'settings panel row' + (s.presetMode ? ' presetControls' : '')
+          }
+        >
           {s.sampling ? (
             <strong>Eyedropper</strong>
+          ) : s.presetMode ? (
+            <PresetControls s={s} />
           ) : s.marquee ? (
             <strong>Marquee · {s.from ? 'To' : 'From'}</strong>
           ) : s.fill ? (
@@ -842,12 +854,17 @@ function Bar() {
               <kbd>Shift</kbd> {s.separateSlope ? 'Separate' : 'Keep separate'}
             </span>
           )}
-          {s.fly && !s.fill && !s.marquee && !s.sampling && s.tool < 2 && (
-            <span className={'snapHint' + (s.precision ? ' active' : '')}>
-              <kbd>C</kbd> {s.precision ? '1-bit snap' : 'Fine snap'}
-            </span>
-          )}
-          {s.tool < 3 && (
+          {s.fly &&
+            !s.fill &&
+            !s.marquee &&
+            !s.presetMode &&
+            !s.sampling &&
+            s.tool < 2 && (
+              <span className={'snapHint' + (s.precision ? ' active' : '')}>
+                <kbd>C</kbd> {s.precision ? '1-bit snap' : 'Fine snap'}
+              </span>
+            )}
+          {s.tool < 3 && !s.presetMode && (
             <>
               <i />
               <Button
@@ -997,27 +1014,33 @@ function Bar() {
         </div>
       )}
       <div className="bar panel">
-        {[...tools, 'Slope', 'Corner wedge', 'Cylinder', 'Fill', 'Marquee'].map(
-          (name, i) => (
-            <React.Fragment key={name}>
-              {i === 4 && <i />}
-              <Button
-                tip={name + ' (' + slotKey(i) + ')'}
-                aria-pressed={
-                  !s.editor?.enabled && (s.sampling ? 3 : s.slot) === i
-                }
-                onClick={() => s.setTool(i)}
-              >
-                <small>{slotKey(i)}</small>
-                <Sprite
-                  index={i}
-                  color={colorHex(s.color)}
-                  checked={s.mode === CHECKER}
-                />
-              </Button>
-            </React.Fragment>
-          ),
-        )}
+        {[
+          ...tools,
+          'Slope',
+          'Corner wedge',
+          'Cylinder',
+          'Fill',
+          'Marquee',
+          'Presets',
+        ].map((name, i) => (
+          <React.Fragment key={name}>
+            {i === 4 && <i />}
+            <Button
+              tip={name + ' (' + slotKey(i) + ')'}
+              aria-pressed={
+                !s.editor?.enabled && (s.sampling ? 3 : s.slot) === i
+              }
+              onClick={() => s.setTool(i)}
+            >
+              <small>{slotKey(i)}</small>
+              <Sprite
+                index={i}
+                color={colorHex(s.color)}
+                checked={s.mode === CHECKER}
+              />
+            </Button>
+          </React.Fragment>
+        ))}
       </div>
     </section>
   )
@@ -1050,6 +1073,8 @@ function Help() {
     ['Copy current bit cell without color', 'Middle click'],
     ['Fill tool / cancel selection', 'Backtick / Esc'],
     ['Marquee selection', 'M'],
+    ['Presets / open library while equipped', 'P'],
+    ['Preset overlap / surface alignment', 'O / L'],
     ['Cycle Fill shape', 'P'],
     ['From corner', 'Left or right click'],
     ['Movement speed after From', 'Q / E'],
@@ -1329,21 +1354,23 @@ function App() {
               ? 'LMB sample color'
               : s.selection
                 ? 'RMB orbit · Esc back'
-                : s.marquee
-                  ? s.from
-                    ? 'Click To · Esc cancel'
-                    : 'Click From'
-                  : s.fill
+                : s.presetMode
+                  ? 'LMB place · P presets'
+                  : s.marquee
                     ? s.from
-                      ? 'Esc cancel'
-                      : 'LMB / RMB start'
-                    : s.fly
-                      ? s.tool < 2
-                        ? s.slope || s.cylinder || s.fragment?.mesh
-                          ? 'LMB place · RMB carve shape'
-                          : 'LMB place · RMB destroy'
-                        : 'Mouse look'
-                      : 'RMB orbit'}
+                      ? 'Click To · Esc cancel'
+                      : 'Click From'
+                    : s.fill
+                      ? s.from
+                        ? 'Esc cancel'
+                        : 'LMB / RMB start'
+                      : s.fly
+                        ? s.tool < 2
+                          ? s.slope || s.cylinder || s.fragment?.mesh
+                            ? 'LMB place · RMB carve shape'
+                            : 'LMB place · RMB destroy'
+                          : 'Mouse look'
+                        : 'RMB orbit'}
           </span>
           <span>
             <kbd>W A S D</kbd>Move
@@ -1358,6 +1385,7 @@ function App() {
       </main>
       {(s.pendingImport || s.loading) && <ImportDialog />}
       <Help />
+      {s.menu === 'presets' && <PresetLibrary s={s} />}
       {s.menu === 'commands' && <CommandPanel s={s} />}
     </>
   )

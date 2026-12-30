@@ -4,7 +4,9 @@ import { fillRegion, fillError, fillShapes } from './fill.js'
 import { maxThickness, orientSection, resolvedRound } from './cylinder.js'
 import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
-import { Vector3 } from 'three'
+import { snapshot, turn, policies, placePreset } from './presets.js'
+import { addPreset } from './preset-store.js'
+import { Vector3, Quaternion } from 'three'
 import { CHECKER } from './checker.js'
 import { voxelizeAsync } from './voxelize.js'
 import { importGLB, appendGLB } from './glb-import.js'
@@ -66,6 +68,11 @@ export class Studio {
   tool = 0
   fill = false
   marquee = false
+  presetMode = false
+  preset = null
+  presetTurns = new Quaternion()
+  presetAlign = false
+  presetPolicy = 0
   selection = null
   fillShape = 'Block'
   fillDirection = 0
@@ -93,6 +100,7 @@ export class Studio {
     return this.slope && this.direction >= cornerOffset
   }
   get slot() {
+    if (this.presetMode) return 13
     if (this.marquee) return 12
     if (this.fill) return 11
     return this.cylinder ? 10 : this.slope ? (this.corner ? 9 : 8) : this.tool
@@ -334,6 +342,11 @@ export class Studio {
   }
   turnBrush(axis = 1, now = performance.now()) {
     if (!this.canTurn) return
+    if (this.presetMode) {
+      this.presetTurns.premultiply(turn(axis)).normalize()
+      this.refresh()
+      return
+    }
     const held = this.view?.held
     const before = held?.brushGeometry(this)
     if (this.cylinder) {
@@ -468,7 +481,60 @@ export class Studio {
     }
     return changed
   }
+  async savePreset() {
+    try {
+      const entry = snapshot(this.groups, this.active)
+      await addPreset(entry)
+      this.toast('Saved preset · ' + entry.name)
+    } catch (e) {
+      this.toast('Could not save preset · ' + e.message)
+    }
+  }
+  openPresets() {
+    this.resumeFlight = this.fly
+    this.menuOpen('presets')
+    this.refresh()
+  }
+  closePresets() {
+    this.menu = ''
+    if (!this.preset) this.setTool(0)
+    if (this.resumeFlight) this.view.fly(true)
+    this.refresh()
+  }
+  equipPreset(preset) {
+    this.preset = preset
+    this.presetTurns.identity()
+    this.closePresets()
+  }
+  cycleOverlap() {
+    this.presetPolicy = (this.presetPolicy + 1) % policies.length
+    this.refresh()
+  }
+  toggleAlignment() {
+    this.presetAlign = !this.presetAlign
+    this.refresh()
+  }
+  stamp(pose) {
+    if (!pose) return this.toast('Aim at a group or the ground')
+    try {
+      const groups = placePreset(
+        this.groups,
+        this.preset,
+        pose,
+        this.presetPolicy,
+      )
+      this.change(
+        { ...this.doc, groups },
+        this.focused ? this.active : pose.index,
+      )
+      return true
+    } catch (e) {
+      this.toast(e.message)
+    }
+  }
   setTool(index, fragment = null) {
+    const reopen = this.presetMode && index === 13 && !this.editor?.enabled
+    this.presetMode = index === 13
     this.from = null
     this.selection = null
     this.fragment = fragment
@@ -481,9 +547,16 @@ export class Studio {
     if (this.slope)
       this.direction =
         (this.direction % cornerOffset) + (index === 9 ? cornerOffset : 0)
-    if (this.slope || this.cylinder || this.fill || this.marquee) index = 0
+    if (
+      this.slope ||
+      this.cylinder ||
+      this.fill ||
+      this.marquee ||
+      this.presetMode
+    )
+      index = 0
     if (this.view) this.view.pressed = null
-    if (this.fill || this.marquee) this.precision = false
+    if (this.fill || this.marquee || this.presetMode) this.precision = false
     this.menu = ''
     if (this.fly && index >= 5) this.view.fly(false)
     if (!this.shown) {
@@ -493,6 +566,7 @@ export class Studio {
     }
     if (index >= 2) this.precision = false
     this.tool = index
+    if (this.presetMode && (!this.preset || reopen)) return this.openPresets()
     this.refresh()
   }
   get moveSize() {
@@ -602,6 +676,7 @@ export class Studio {
     this.tool = glb && !converted ? 4 : 0
     this.fill = false
     this.marquee = false
+    this.presetMode = false
     this.fragment = null
     this.slope = false
     this.cylinder = false
@@ -703,6 +778,7 @@ export class Studio {
     this.menu = child ? 'groups' : ''
     this.fill = false
     this.marquee = false
+    this.presetMode = false
     this.fragment = null
     this.slope = false
     this.cylinder = false

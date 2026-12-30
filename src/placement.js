@@ -106,6 +106,17 @@ export function surfaceHit(
   if (!onGround && !hit) return
   if (ruler?.blocks(raycaster, (onGround ? ground : hit).distance)) return
 
+  if (s.presetMode && tool === 0) {
+    const index = onGround ? s.active : hit.object.userData.index
+    return {
+      index,
+      onGround: !!onGround,
+      world: onGround ? ground.point.setY(0) : hit.point,
+      normal: onGround
+        ? up.clone()
+        : hit.face.normal.clone().transformDirection(hit.object.matrixWorld),
+    }
+  }
   const empty = tool === 0 && startsOnSurface(s, objects)
   const index = empty || onGround ? s.active : hit.object.userData.index
   const group = s.groups[index]

@@ -78,6 +78,17 @@ Choose the project name in the header to rename the scene, start with one block,
 | Ctrl S | Download the editable project |
 | ? | Show controls |
 
+## Presets
+
+Click the hammer beside Marquee to equip the last preset. With no preset equipped, the library opens automatically. Click the hammer again or press **P** while equipped to browse. Drag a 3D card to rotate it, then click to equip. The library stores independent snapshots across projects in this browser on this site. Clearing site data clears the library. Project files include placed copies.
+
+In **Mesh groups**, choose **+** beside Delete to save the selected group with its descendants. **New preset** in the library creates and selects an empty scene group. Build it, set its anchor with **8**, then save it with **+**. Only the library can rename or delete a saved preset. To make a variation, place a copy on the ground with an empty group selected, change it and save a new snapshot.
+
+- Aim the root anchor and left-click to place. For flush placement, set the anchor on the contact face before saving. A centered anchor can embed half of a part in the ground.
+- **X / R / Z** rotate 90° about the anchor. **L** toggles between the saved orientation and aligning the up axis to the surface normal.
+- **O** cycles **Block overlap** (default), **Fill empty** and **Replace**. Green means the stamp can be placed. Red means it is blocked. The overlap modes apply to the live voxel layers of the preset root and destination. Custom triangles and separate child groups retain their geometry.
+- On a model the group under the cursor receives the root geometry. On the ground the selected group receives it. The target keeps its pivot. Children keep their own anchors, rotations and nesting. Grid turns preserve exact cuts. Tilted voxel grids are converted to clipped bits. **Ctrl Z** undoes the whole placement.
+
 ## Slopes and previews
 
 **9** selects a slope and **0** selects a corner wedge with two sloped faces meeting at a ridge. Use **Q / E** for a 1, 2, 4, 8 or 16-bit footprint and **R** to turn its downhill direction around the group's local Y axis. Place one wedge per click. **1** returns to cubes. **X** and **Z** tip the wedge onto its side or flip it over. The two direction labels show the stack axis and primary downhill axis. The animated rainbow outline shows the incoming piece’s contact face before merging. Rotate the wedge to see its triangular side or rectangular back at the same join. Carve outlines the exposed surface inside the brush. Hold C in flight for one-bit positioning.

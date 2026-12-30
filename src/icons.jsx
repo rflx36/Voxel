@@ -76,6 +76,32 @@ function CheckerCube() {
   )
 }
 export function Sprite({ index, color, checked }) {
+  if (index === 13)
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" shapeRendering="crispEdges">
+        <path
+          fill="#924c37"
+          d="M2 19h2v-2h2v-2h2v-2h2v-2h2V9h4v4h-2v2h-2v2h-2v2H8v2H6v2H2Z"
+        />
+        <path
+          fill="#ffc875"
+          d="M2 19h2v-2h2v-2h2v-2h2v-2h2V9h2v3h-2v2h-2v2H8v2H6v2H4v2H2Z"
+        />
+        <path
+          fill="#6481a8"
+          d="M5 6h2V4h2V2h4v2h2v2h2v2h2v2h2v2h2v3h-2v2h-2v2h-3v-2h-2v-2h-2v-2h-2v-2H8V9H5Z"
+        />
+        <path
+          fill="#daeeff"
+          d="M5 6h2V4h2V2h4v2h2v2h2v2h2v2h2v2h-4v-2h-2V8h-2V6h-2V5H9v2H7v2H5Z"
+        />
+        <path
+          fill="#ffc876"
+          d="M9 10h2V8h2V6h2v2h-2v2h-2v2H9Zm6 5h2v-2h2v-2h2v2h-2v2h-2v2h-2Z"
+        />
+        <path fill="#ffafc3" d="M13 10h3v3h-3Z" />
+      </svg>
+    )
   if (index === 12)
     return (
       <svg viewBox="0 0 32 34" aria-hidden="true">

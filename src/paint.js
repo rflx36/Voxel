@@ -80,7 +80,7 @@ export function projectPaint(paint, pos, rgb, start, u, v, su, sv, sample) {
     }
   }
 }
-function sampleTile([tile, x0, y0, x1, y1, x2, y2], a, b, c) {
+export function sampleTile([tile, x0, y0, x1, y1, x2, y2], a, b, c) {
   const x = Math.min(
     tile.w - 1,
     Math.max(0, Math.floor(a * x0 + b * x1 + c * x2)),

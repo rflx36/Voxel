@@ -145,6 +145,26 @@ function Header() {
             <FileBox />
             Import GLB <small>Add to scene</small>
           </button>
+          <button
+            aria-pressed={s.autoVoxelize}
+            title="Toggle GLB import between editable voxels and original triangles"
+            onClick={() => {
+              s.autoVoxelize = !s.autoVoxelize
+              s.ui()
+            }}
+          >
+            <Grid3X3 />
+            GLB import <small>{s.autoVoxelize ? 'Voxels' : 'Mesh'}</small>
+          </button>
+          {s.groups.some((g) => !g.locked && g.surface?.faces.length > 0) && (
+            <button
+              title="Convert all unlocked meshes to editable bits"
+              onClick={() => s.convertMeshes()}
+            >
+              <Boxes />
+              Voxelize meshes <small>All unlocked</small>
+            </button>
+          )}
           <button onClick={() => s.export('voxel')}>
             <Save />
             Save project <kbd>Ctrl S</kbd>
@@ -1168,9 +1188,10 @@ function Help() {
         </p>
         <p>
           Open a GLB as a project, or use Import GLB to add it to the current
-          scene. Dropping a GLB into the viewport also adds it. Use Vertex, Edge
-          or Face to edit imported triangles. You can build new voxels on their
-          surfaces. Ctrl Z undoes the import.
+          scene. GLBs open as editable voxels. Fine detail and colors can change
+          on the bit grid. Set GLB import to Mesh in the Project menu to keep
+          triangles. Use Voxelize on a selected mesh or Project → Voxelize
+          meshes for all unlocked groups. Ctrl Z undoes the conversion.
         </p>
         <p>
           Choose a group with Select. In Mesh groups, use Child to add a nested

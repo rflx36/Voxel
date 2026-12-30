@@ -6,9 +6,13 @@ Open **Voxel.html** in a desktop browser with WebGL 2. The app, editor icons, In
 
 Choose **Project → Open project** to open a GLB on its own. Choose **Project → Import GLB** or drop a GLB onto the viewport to add it to the current scene. Imports run locally. Ctrl Z undoes the whole operation.
 
-The importer keeps mesh hierarchy, pivot locations and scale (32 bits per meter). It loads the default scene as static triangles, with flat shading, face colors and embedded base-color textures up to 1024 pixels per side. Vertex colors are averaged per triangle. Rigging, animations, transparency and PBR effects are not retained. Use an uncompressed GLB 2.0 file with embedded resources, up to 64 MB, 500,000 triangles and 256 groups per project.
+**GLB import → Voxels** is the default for opening, importing and dropping files. It converts the visible geometry of each mesh into editable 1-bit cells at 32 bits per meter. The group hierarchy, pivots and transforms stay in place. Use **2** to carve, **3** to paint, or Marquee to move a region. Save a **.voxel** file to keep your edits.
 
-Use **Vertex**, **Edge** or **Face** to edit imported surfaces. You can place fresh voxels on them, then paint, carve or marquee those additions. Save as **.voxel** to keep editing. Large models can exceed browser autosave storage, so save a file after importing.
+Conversion samples the surface color at each bit and fills closed interiors. It can recover grid-aligned slopes and common octagonal and 16-sided rims. Open surfaces can become a one-bit shell. Fine details, curves, thin gaps and different colors on opposite sides of the same bit can change. Very large or tiny models that cannot be converted safely open as meshes with a notice.
+
+Toggle **GLB import** to **Mesh** before importing to keep the original triangles. Both modes load the default scene with face colors and embedded base-color textures up to 1024 pixels per side. Vertex colors are averaged per triangle. Rigging, animations, transparency and PBR effects are not retained. Use an uncompressed GLB 2.0 file with embedded resources, up to 64 MB, 500,000 triangles and 256 groups per project.
+
+For a mesh already in the scene, select its group in free cursor mode and click **Voxelize** beside Face. **Project → Voxelize meshes** converts all unlocked mesh groups, including hidden ones. Conversion keeps later voxel additions and replaces any pre-edit restore point. Ctrl Z restores the previous mesh. Large models can exceed browser autosave storage, so save a file after importing.
 
 ## Start building
 
@@ -116,7 +120,7 @@ Press **Tab** for a free cursor and choose **Vertex**, **Edge** or **Face** unde
 - **Edge** also rotates. Choose **Anchor** to drag the pivot or enter its local position and axis angles. Choose **Rotate** to turn about those axes in 15° steps. The result snaps to the local bit grid.
 - **Face** selects triangles. Double-click or choose **Planar** to expand to a connected flat panel. Move and rotate work like Edge. **Extrude** adds side walls around the selection perimeter. Enter a depth or drag an axis. **Delete** removes the selection and any unused vertices and edges. Turn **Cull** off to see both sides of open surfaces.
 
-After a mesh edit, select **1**, **9** or **0** and keep building on the edited surface or grass. New blocks stay in the same group and can be painted and carved. On a tilted triangle, placement snaps along the closest local grid axis and can overlap the slope. Voxel merging runs among the new blocks. The next mesh change incorporates those blocks into the edited triangles. Use Face and Delete to remove edited triangles.
+After a mesh edit, select **1**, **9** or **0** and keep building on the edited surface or grass. New blocks stay in the same group and can be painted and carved. On a tilted triangle, placement snaps along the closest local grid axis and can overlap the slope. Voxel merging runs among the new blocks. The next mesh change incorporates those blocks into the edited triangles. To delete individual triangles, select them with Face and press Delete. To carve or paint the current shape as bits, choose **Voxelize**.
 
 **Restore voxels** returns the group to its state before the first mesh edit and discards later mesh changes and additions. Ctrl Z undoes a restore. The bit count includes the original restore point and current voxel additions. The triangle count and GLB use the displayed mesh.
 

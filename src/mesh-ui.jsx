@@ -50,6 +50,16 @@ export function ComponentModes({ s }) {
             </button>
           )
         })}
+        {s.current.surface?.faces.length > 0 && (
+          <button
+            title="Convert this mesh to editable bits, including new blocks (undoable)"
+            disabled={s.current.locked}
+            onClick={() => s.convertMeshes(s.active)}
+          >
+            <Box />
+            Voxelize
+          </button>
+        )}
         <i />
         <button
           title="Backface culling · turn off to see both sides"

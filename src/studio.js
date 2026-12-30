@@ -6,6 +6,7 @@ import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
 import { Vector3 } from 'three'
 import { CHECKER } from './checker.js'
+import { voxelize } from './voxelize.js'
 import { importGLB, appendGLB } from './glb-import.js'
 import { exportModel } from './export.js'
 import { shrine } from './shrine.js'
@@ -54,7 +55,9 @@ function initialGroup(doc) {
     ? doc.active
     : Math.max(0, visible.indexOf(true))
 }
+const convertedMessage = 'Voxelized · 2 to carve · 3 to paint · Ctrl Z to undo'
 export class Studio {
+  autoVoxelize = true
   focused = false
   active = 0
   collapsedGroups = new Set()
@@ -521,7 +524,21 @@ export class Studio {
     this.menu = ''
     this.refresh()
   }
-  reset(doc, { glb = false, append = false } = {}) {
+  convertMeshes(index = null) {
+    let doc
+    try {
+      doc = voxelize(this.doc, index)
+    } catch (error) {
+      return this.toast(error.message)
+    }
+    if (!doc.groups.some((g, i) => g !== this.groups[i]))
+      return this.toast('Select an unlocked mesh')
+    this.setTool(0)
+    this.size = 1
+    this.change(doc)
+    this.toast(convertedMessage)
+  }
+  reset(doc, { glb = false, append = false, converted = false } = {}) {
     if (!append) {
       this.collapsedGroups.clear()
       if (this.view?.ruler) this.view.ruler.pose = null
@@ -529,14 +546,15 @@ export class Studio {
     if (this.editor) this.editor.kind = ''
     this.focused = false
     this.menu = ''
-    this.tool = glb ? 4 : 0
+    this.tool = glb && !converted ? 4 : 0
     this.fill = false
     this.marquee = false
     this.fragment = null
     this.slope = false
     this.cylinder = false
     if (glb) this.mode = 1
-    if (!append) this.size = BLOCK
+    if (converted) this.size = 1
+    else if (!append) this.size = BLOCK
     this.change(doc, initialGroup(doc))
     if (append) this.view.focus(true, (_, i) => i >= this.active)
     else this.view.home()
@@ -552,12 +570,26 @@ export class Studio {
     this.loading = true
     this.menu = ''
     this.ui()
-    let doc
+    const convert = glb && this.autoVoxelize
+    let doc,
+      converted = false,
+      fallback
     try {
       if (glb) {
         if (file.size > 64 * 1024 * 1024)
           throw Error('Choose a GLB under 64 MB.')
-        const model = await importGLB(await file.arrayBuffer(), file.name)
+        let model = await importGLB(await file.arrayBuffer(), file.name)
+        if (convert) {
+          try {
+            const existing = append
+              ? original.groups.reduce((n, g) => n + groupCells(g), 0)
+              : 0
+            model = voxelize(model, null, existing)
+            converted = true
+          } catch (error) {
+            fallback = 'Kept GLB as mesh · ' + error.message
+          }
+        }
         doc = append ? appendGLB(original, model) : model
       } else doc = load(await file.text())
     } catch (e) {
@@ -574,9 +606,14 @@ export class Studio {
     if (original !== this.doc)
       return this.toast('Project changed while loading. Please try again.')
     if (this.fly) this.view.fly(false)
-    this.reset(doc, { glb, append })
+    this.reset(doc, { glb, append, converted })
     this.toast(
-      glb ? 'GLB loaded · editable mesh · Ctrl Z to undo' : 'Project opened',
+      fallback ||
+        (converted
+          ? convertedMessage
+          : glb
+            ? 'GLB loaded · editable mesh · Ctrl Z to undo'
+            : 'Project opened'),
     )
   }
   add(copy = false, child = false) {
@@ -675,11 +712,7 @@ export class Studio {
       return false
     }
     if ((tool === 1 || tool === 2) && g.surface && (hit.manual || !g.build)) {
-      this.toast(
-        tool === 1
-          ? 'Use Face and Delete to remove edited triangles.'
-          : 'Paint applies to new voxels on this mesh.',
-      )
+      this.toast('Use Project → Voxelize meshes to carve or paint triangles.')
       return false
     }
     if (tool === 3) {

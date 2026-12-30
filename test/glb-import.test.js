@@ -10,6 +10,7 @@ import {
   Vector3,
 } from 'three'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
+import { bitAt, bitCount } from '../src/mesh.js'
 import { importGLB, appendGLB } from '../src/glb-import.js'
 import { exportModel } from '../src/export.js'
 import { blank, group, brush, save, load, quat } from '../src/project.js'
@@ -99,6 +100,7 @@ test('nested nonuniform and mirrored scales preserve world vertices and facing',
 test('append groups multiple roots together, preserves source and supports undo and voxel additions', async (t) => {
   const s = editor(t)
   const original = s.doc
+  s.autoVoxelize = false
   const groups = [
     group('Assembly'),
     { ...blank().groups[0], parent: 0 },
@@ -128,6 +130,47 @@ test('append groups multiple roots together, preserves source and supports undo 
   assert.deepEqual(s.current.pivot, mesh.pivot)
   assert.ok(s.current.build.size)
   assert.ok(groupGeometry(s.current).attributes.position.count > 36)
+})
+
+test('default import and drop produce editable bits, with undo for a whole import or later conversion', async (t) => {
+  const s = editor(t)
+  const original = s.doc
+  const file = new File([await exportModel(blank().groups)], 'Block.glb')
+  await s.open(file, true)
+  assert.equal(s.history.length, 1)
+  assert.equal(s.groups[0], original.groups[0])
+  assert.equal(s.size, 1)
+  assert.equal(bitCount(s.current.bits), 4096)
+  const hit = { index: s.active, base: [0, 0, 0] }
+  s.color = 0x778899
+  assert.ok(s.edit(hit, 2, false))
+  assert.equal(bitAt(s.current.bits, 0, 0, 0), s.color)
+  assert.ok(s.edit(hit, 1, false))
+  assert.equal(bitCount(s.current.bits), 4095)
+  s.undo()
+  s.undo()
+  s.undo()
+  assert.equal(s.doc, original)
+  s.autoVoxelize = false
+  await s.open(file)
+  const mesh = s.current
+  assert.ok(mesh.surface)
+  s.convertMeshes(s.active)
+  assert.equal(bitCount(s.current.bits), 4096)
+  s.undo()
+  assert.equal(s.current, mesh)
+})
+test('oversized models stay available as triangles when automatic conversion exceeds limits', async (t) => {
+  const s = editor(t)
+  const scene = new Scene()
+  scene.add(new Mesh(new BoxGeometry(10, 10, 10), new MeshStandardMaterial()))
+  await s.open(new File([await glb(scene)], 'Large.glb'))
+  assert.match(s.message, /Kept GLB as mesh/)
+  assert.equal(s.current.surface.faces.length, 12)
+  const doc = s.doc
+  s.convertMeshes()
+  assert.equal(s.doc, doc)
+  assert.equal(s.history.length, 1)
 })
 
 test('reject invalid files, external data and over-limit imports without changing the project', async (t) => {

@@ -425,6 +425,7 @@ export class Studio {
     this.refresh()
   }
   reset(doc) {
+    if (this.view?.ruler) this.view.ruler.pose = null
     if (this.editor) this.editor.kind = ''
     this.focused = false
     this.menu = ''

@@ -32,8 +32,10 @@ import {
   Layers,
   X,
   CircleHelp,
+  PersonStanding,
   RotateCcw,
 } from 'lucide-react'
+import { rulerDefaults, rulerLimits } from './avatar-ruler.js'
 import { fillShapes } from './fill.js'
 import { orientations } from './ramp.js'
 import { CHECKER, modeNames as modes } from './checker.js'
@@ -427,6 +429,94 @@ function Groups() {
     </section>
   )
 }
+function AvatarPanel({ view }) {
+  const { ruler } = view
+  const configure = (options) => {
+    ruler.configure(options)
+    view.dirty = true
+    s.ui()
+  }
+  const slider = (key, label) => {
+    const [min, max] = rulerLimits[key]
+    return (
+      <label className={'measure ' + key}>
+        <span>{label}</span>
+        <output>{ruler.sizing[key].toFixed(2)} studs</output>
+        <input
+          type="range"
+          aria-label={label + ' in studs'}
+          min={key === 'height' ? ruler.sizing.minimum : min}
+          max={max}
+          step={0.01}
+          value={ruler.sizing[key]}
+          onChange={(e) => configure({ [key]: e.target.valueAsNumber })}
+        />
+      </label>
+    )
+  }
+  return (
+    <section
+      className="menu panel avatarPanel"
+      aria-label="Avatar ruler settings"
+    >
+      <div className="row">
+        <PersonStanding />
+        <strong>Avatar ruler</strong>
+        <div className="spacer" />
+        <Button
+          tip="Close ruler settings"
+          onClick={() => view.rulerMenu('close')}
+        >
+          <X />
+        </Button>
+      </div>
+      <div className="rigChoices">
+        {['R6', 'R15'].map((rig) => (
+          <button
+            key={rig}
+            aria-pressed={rig === ruler.rig}
+            onClick={() => configure({ rig })}
+          >
+            {rig}
+          </button>
+        ))}
+      </div>
+      <div className="rulerReadout">
+        <span>
+          {ruler.width} × {ruler.height} studs
+        </span>
+        <small>
+          {+(ruler.width * BITS_PER_STUD).toFixed(2)} ×{' '}
+          {+(ruler.height * BITS_PER_STUD).toFixed(2)} px
+        </small>
+      </div>
+      {ruler.rig === 'R15' && (
+        <>
+          {slider('width', 'Width')}
+          {slider('height', 'Height')}
+          {slider('minimum', 'Minimum height')}
+        </>
+      )}
+      <p>Scale reference only. Excluded from saves and exports.</p>
+      <div className="row">
+        <button onClick={() => view.rulerMenu('place')}>
+          <Focus />
+          Reposition
+        </button>
+        {ruler.rig === 'R15' && (
+          <Button tip="Reset R15 size" onClick={() => configure(rulerDefaults)}>
+            <RotateCcw />
+          </Button>
+        )}
+        <div className="spacer" />
+        <button onClick={() => view.rulerMenu('hide')}>
+          <EyeOff />
+          Hide
+        </button>
+      </div>
+    </section>
+  )
+}
 function Compass() {
   const [full, setFull] = useState(false)
   useLayoutEffect(() => {
@@ -475,6 +565,22 @@ function Compass() {
           <Layers />
         </Button>
         <Button
+          tip="Avatar ruler"
+          aria-expanded={s.menu === 'ruler'}
+          aria-pressed={!!s.view?.ruler.pose || s.menu === 'placeRuler'}
+          onClick={() =>
+            s.view.rulerMenu(
+              s.menu === 'ruler' || s.menu === 'placeRuler'
+                ? 'close'
+                : s.view.ruler.pose
+                  ? 'settings'
+                  : 'place',
+            )
+          }
+        >
+          <PersonStanding />
+        </Button>
+        <Button
           tip="Fullscreen"
           onClick={async () => {
             try {
@@ -488,6 +594,17 @@ function Compass() {
           {full ? <Minimize /> : <Maximize />}
         </Button>
       </div>
+      {s.menu === 'ruler' && <AvatarPanel view={s.view} />}
+      {s.view?.ruler.pose && !s.menu && (
+        <Button
+          className="panel rulerBadge"
+          tip="Avatar dimensions in studs"
+          onClick={() => s.view.rulerMenu('settings')}
+        >
+          {s.view.ruler.rig} · {s.view.ruler.width} × {s.view.ruler.height}{' '}
+          studs
+        </Button>
+      )}
       {s.baseplate && (
         <span
           className="plateScale panel"
@@ -954,6 +1071,12 @@ function Help() {
           its rotation and cut cells. Select 2 for square cuts.
         </p>
         <p>
+          With the free cursor, click the person under the compass, then click
+          the ground or a flat top. Switch between fixed R6 and adjustable R15.
+          The amber mark shows the minimum height. Click the person again for
+          settings.
+        </p>
+        <p>
           Switch between grass and the checker baseplate near the top-right
           compass. Each large tile spans 1 meter ({BITS_PER_METER} bits). Its 4
           × 4 grid marks studs of {BITS_PER_STUD} bits each. A 16-bit block
@@ -1005,6 +1128,7 @@ function App() {
     }
     document.addEventListener('pointerdown', (e) => {
       if (s.menu && !e.target.closest('button,input,.menu,.dialog,canvas')) {
+        if (s.menu === 'placeRuler') return s.view.rulerMenu('close')
         s.menu = ''
         render()
       }
@@ -1017,6 +1141,11 @@ function App() {
         <canvas ref={ref} aria-label="Voxel viewport" />
         <Groups />
         <Compass />
+        {s.menu === 'placeRuler' && (
+          <div className="rulerPrompt panel" role="status">
+            Click ground or a flat top to place the ruler · Esc cancels
+          </div>
+        )}
         {s.fly && <div className="cross" aria-hidden="true" />}
         <div className="left hints">
           <button

@@ -85,6 +85,7 @@ export function surfaceHit(
   s,
   tool,
   separate = s.separateSlope,
+  ruler = null,
 ) {
   const hit = raycaster.intersectObjects(
     objects
@@ -101,6 +102,7 @@ export function surfaceHit(
   const onGround = ground && (!hit || ground.distance < hit.distance - epsilon)
   if (onGround && (tool !== 0 || ground.distance > 24 * BLOCK)) return
   if (!onGround && !hit) return
+  if (ruler?.blocks(raycaster, (onGround ? ground : hit).distance)) return
 
   const empty = tool === 0 && startsOnSurface(s, objects)
   const index = empty || onGround ? s.active : hit.object.userData.index

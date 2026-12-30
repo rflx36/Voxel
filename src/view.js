@@ -8,6 +8,7 @@ import { BLOCK, BITS_PER_STUD, STUDS_PER_METER } from './mesh.js'
 import { BrushOutline } from './outline.js'
 import { CHECKER, checker, CLAY_WIRE } from './checker.js'
 import { FaceGrid } from './face-grid.js'
+import { AvatarRuler } from './avatar-ruler.js'
 import { Daylight } from './daylight.js'
 import { groundFrame, surfaceHit } from './placement.js'
 import { inBranch } from './hierarchy.js'
@@ -56,6 +57,19 @@ function edgeDirection(pos, length, delta, previous = 0) {
   const direction = pos < 18 ? -1 : pos >= length - 18 ? 1 : 0
   if (!delta) return direction === previous ? previous : 0
   return Math.sign(delta) === direction ? direction : 0
+}
+
+function aimRay({ s, cam, canvas, ray }, e) {
+  const rect = canvas.getBoundingClientRect()
+  const xy =
+    s.fly || !e
+      ? new T.Vector2()
+      : new T.Vector2(
+          (2 * (e.clientX - rect.left)) / rect.width - 1,
+          1 - (2 * (e.clientY - rect.top)) / rect.height,
+        )
+  ray.setFromCamera(xy, cam)
+  return ray
 }
 
 function gridPlane() {
@@ -115,6 +129,7 @@ export class View {
   grid = gridPlane()
   faceGrid = new FaceGrid()
   daylight = new Daylight()
+  ruler = new AvatarRuler()
   held = new HeldItem()
   constructor(s, canvas) {
     this.s = s
@@ -138,6 +153,7 @@ export class View {
       this.grid,
       this.faceGrid,
       this.daylight,
+      this.ruler,
       sun,
       sun.target,
       new T.HemisphereLight(0xfff9ff, 0xb5a2d4, 1.48),
@@ -547,6 +563,10 @@ export class View {
       : u.interval.value < BITS_PER_STUD
         ? BITS_PER_STUD / u.interval.value
         : STUDS_PER_METER
+    if (clean) this.ruler.visible = false
+    else if (s.menu === 'placeRuler')
+      this.ruler.display(this.hover ? this.rulerTarget(this.hover) : null)
+    else this.ruler.display()
     this.faceGrid.visible = false
     this.region.hide()
     if (
@@ -623,17 +643,33 @@ export class View {
       this.focus(!this.s.focused)
     } else this.orient()
   }
+  rulerTarget(e) {
+    const list = this.s.focused
+      ? this.branch()
+      : this.objects.filter((o) => o.visible)
+    return this.ruler.target(
+      aimRay(this, e),
+      list.map((o) => o.children[0]),
+      this.daylight.floor,
+      this.yaw,
+    )
+  }
+  rulerMenu(action) {
+    const { s, ruler } = this
+    if (s.fly) this.fly(false)
+    if (action === 'hide') ruler.pose = null
+    this.hover = null
+    this.pressed = null
+    this.cursor.visible = false
+    s.menu =
+      action === 'place' ? 'placeRuler' : action === 'settings' ? 'ruler' : ''
+    ruler.display()
+    this.dirty = true
+    s.ui()
+  }
   hit(e, tool = this.s.tool) {
-    const { s, cam, canvas, objects, ray } = this
-    const rect = canvas.getBoundingClientRect()
-    const xy =
-      s.fly || !e
-        ? new T.Vector2()
-        : new T.Vector2(
-            (2 * (e.clientX - rect.left)) / rect.width - 1,
-            1 - (2 * (e.clientY - rect.top)) / rect.height,
-          )
-    ray.setFromCamera(xy, cam)
+    const { s, objects } = this
+    const ray = aimRay(this, e)
     return surfaceHit(
       ray,
       objects,
@@ -641,6 +677,7 @@ export class View {
       s,
       tool,
       s.separateSlope || e?.shiftKey,
+      this.ruler,
     )
   }
   fillTarget(e) {
@@ -877,6 +914,22 @@ export class View {
       if (s.editor.enabled && s.editor.kind === 'Face' && !s.menu)
         s.editor.pick(e, true)
     }
+    // Capture reference placement before the transform gizmo or a brush can edit the scene.
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (s.menu !== 'placeRuler') return
+        e.stopImmediatePropagation()
+        e.preventDefault()
+        drag = null
+        if (e.button !== 0) return this.rulerMenu('close')
+        const pose = this.rulerTarget(e)
+        if (!pose) return s.toast('Choose the ground or a flat top face')
+        this.ruler.pose = pose
+        this.rulerMenu('settings')
+      },
+      true,
+    )
     canvas.onpointerdown = (e) => {
       if (this.transforming || this.ctl.dragging) return
       if (s.menu) {
@@ -945,6 +998,10 @@ export class View {
         s.fly || drag?.b || this.ctl.dragging
           ? null
           : { clientX: e.clientX, clientY: e.clientY }
+      if (s.menu === 'placeRuler') {
+        this.dirty = true
+        return
+      }
       if (this.ctl.dragging) return
       if (s.fly) {
         if (s.menu || locked) return
@@ -1049,6 +1106,10 @@ export class View {
     })
     window.addEventListener('keydown', (e) => {
       if (this.transforming) return
+      if (s.menu === 'placeRuler' || s.menu === 'ruler') {
+        if (e.key === 'Escape') this.rulerMenu('close')
+        return
+      }
       if (s.menu === 'commands') {
         if (e.key === 'Escape') s.menuOpen('commands')
         return

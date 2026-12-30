@@ -218,6 +218,7 @@ export class ComponentEdit {
       this.s.focused ? this.view.branch() : objects.filter((o) => o.visible)
     ).map((o) => o.children[0])
     let hit = ray.intersectObjects(targets, false)[0]
+    if (this.view.ruler?.blocks(ray, hit?.distance)) return
     // Allow clicks on the outside half of a vertex marker or silhouette edge.
     if (!hit && this.kind !== 'Face') {
       for (const [x, y] of [

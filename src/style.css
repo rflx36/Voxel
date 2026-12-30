@@ -401,6 +401,119 @@ button.panel:hover:not(:disabled) {
 .compass .row button {
   padding: 7px;
 }
+.compass:has(.avatarPanel) {
+  z-index: 8;
+}
+.menu.avatarPanel {
+  top: 104px;
+  left: auto;
+  right: calc(100% + 10px);
+  width: 274px;
+  max-height: calc(100dvh - 205px);
+  overflow: auto;
+  padding: 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.avatarPanel .row {
+  gap: 5px;
+}
+.avatarPanel .row button {
+  padding: 7px;
+  gap: 5px;
+  font-size: 12px;
+}
+.rigChoices {
+  display: flex;
+  background: #111218;
+  padding: 3px;
+  border-radius: 9px;
+  margin: 10px 0;
+}
+.rigChoices button {
+  flex: 1;
+  justify-content: center;
+  padding: 6px;
+}
+.rigChoices button[aria-pressed='true'] {
+  background: #503441;
+}
+.rulerReadout {
+  display: flex;
+  align-items: baseline;
+  color: #8cf4dc;
+  margin: 6px 0 10px;
+  font-weight: 600;
+}
+.menu.avatarPanel .measure {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 6px 0;
+  font-size: 12px;
+  color: #ccd0dc;
+}
+.measure output {
+  color: white;
+}
+.menu.avatarPanel input[type='range'] {
+  grid-column: span 2;
+  height: 16px;
+  accent-color: #84e8d2;
+  padding: 0;
+  margin: 4px 0 0;
+  cursor: pointer;
+}
+.avatarPanel .minimum output {
+  color: #ffcc82;
+}
+.menu.avatarPanel .minimum input[type='range'] {
+  accent-color: #ffcc82;
+}
+.avatarPanel p {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  border-top: 1px solid var(--edge);
+  padding-top: 10px;
+  margin: 8px 0 6px;
+}
+.rulerBadge {
+  color: #8cf4dc;
+  font-size: 11px;
+  padding: 5px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.rulerPrompt {
+  pointer-events: none;
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 14px;
+  color: #adf9e8;
+  text-align: center;
+  font-size: 13px;
+  z-index: 6;
+}
+@media (max-width: 600px) {
+  .menu.avatarPanel {
+    top: 154px;
+    right: 0;
+    max-height: calc(115dvh - 270px);
+  }
+  .rulerBadge {
+    color: #8cf4dc;
+    font-size: 11px;
+    padding: 5px 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .rulerPrompt {
+    top: 35%;
+    width: 80%;
+    max-width: 320px;
+  }
+}
 .plateScale {
   padding: 5px 10px;
   font-size: 11px;

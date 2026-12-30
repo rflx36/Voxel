@@ -677,6 +677,33 @@ button.panel:hover:not(:disabled) {
   padding: 7px 8px;
   gap: 7px;
 }
+.fillTravel,
+.fillTravel output {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fillTravel {
+  margin: 0 5px;
+}
+.fillTravel output {
+  color: #8cf4dc;
+  margin-left: 4px;
+}
+.settings .fillTravel svg {
+  width: 13px;
+  height: 13px;
+}
+@media (max-width: 550px) {
+  .settings .fillTravel svg {
+    display: none;
+  }
+  .fillTravel {
+    margin: 0 2px;
+  }
+}
 .fillShapes {
   display: flex;
   align-items: center;
@@ -1031,6 +1058,7 @@ kbd {
   outline: 1px solid var(--rose);
 }
 .groupMenu .list {
+  overscroll-behavior: contain;
   max-height: 43vh;
   overflow: auto;
   margin: 3px 0 8px;
@@ -1039,9 +1067,22 @@ kbd {
   gap: 0;
   border-radius: 6px;
 }
-.list button:first-child {
+.list .branchToggle,
+.list .branchGap {
+  flex: 0 0 24px;
+}
+.list .branchToggle {
+  padding: 8px 4px;
+  color: var(--muted);
+}
+.list .branchToggle:hover {
+  color: var(--rose);
+}
+.list .groupName {
   flex: 1;
   min-width: 0;
+  padding-left: 4px;
+  gap: 6px;
 }
 .chosen {
   color: var(--rose);

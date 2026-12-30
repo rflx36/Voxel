@@ -70,6 +70,86 @@ test('two-click box spans both endpoints, adds only empty cells, and undoes once
   assert.equal(bitCount(s.current.bits), 4096 + 64)
   clearTimeout(s.saveTimer)
 })
+test('Q/E after From adjust only travel speed until To, cancel or tool change', (t) => {
+  const original = [
+    globalThis.document,
+    globalThis.window,
+    globalThis.HTMLInputElement,
+  ]
+  t.after(() => {
+    ;[globalThis.document, globalThis.window, globalThis.HTMLInputElement] =
+      original
+  })
+  const listeners = {}
+  const track = {
+    addEventListener(key, fn) {
+      listeners[key] = fn
+    },
+  }
+  globalThis.window = globalThis.document = track
+  globalThis.HTMLInputElement = class {}
+  const s = editor()
+  t.after(() => clearTimeout(s.saveTimer))
+  s.editor = { enabled: false }
+  const view = Object.assign(Object.create(View.prototype), {
+    s,
+    keys: new Set(['KeyW']),
+    canvas: { ...track },
+    target: new Vector3(),
+    yaw: 0,
+    distance: 100,
+    orient() {},
+  })
+  view.input()
+  const press = (code) =>
+    listeners.keydown({ code, key: code, preventDefault() {} })
+  const travel = () => {
+    view.target.set(0, 0, 0)
+    view.move(0.1)
+    return view.target.length()
+  }
+  for (const fly of [true, false]) {
+    s.fly = fly
+    s.setTool(11)
+    const speed = travel()
+    const from = endpoint(0, 0, 16)
+    for (const remove of [false, true]) {
+      const initial = bitCount(s.current.bits)
+      s.fillClick(from, remove)
+      press('KeyE')
+      assert.equal(travel(), 2 * speed)
+      assert.equal(s.from, from)
+      assert.equal(s.size, 4)
+      press('KeyQ')
+      press('KeyQ')
+      assert.equal(travel(), speed / 2)
+      assert.equal(s.from, from)
+      assert.equal(s.size, 4)
+      s.fillClick(endpoint(4, 0, 16, 1), remove)
+      assert.equal(s.from, from)
+      assert.equal(travel(), speed / 2)
+      assert.ok(s.fillClick(endpoint(4, 0, 16), remove))
+      assert.equal(bitCount(s.current.bits), initial + (remove ? -128 : 128))
+      assert.equal(s.size, 4)
+      assert.equal(s.from, null)
+      assert.equal(travel(), speed)
+      s.undo()
+    }
+    s.fillClick(from, false)
+    press('KeyE')
+    press('Escape')
+    assert.equal(s.from, null)
+    assert.equal(travel(), speed)
+    s.fillClick(from, false)
+    press('KeyQ')
+    s.setTool(0)
+    assert.equal(travel(), speed)
+    press('KeyE')
+    assert.equal(s.size, 8)
+    press('KeyQ')
+    assert.equal(s.size, 4)
+  }
+})
 test('fill rejects mixed grids, oversized selections, the player and locked targets', () => {
   const a = endpoint(0, 0, 0)
   assert.equal(fillRegion(a, endpoint(4, 0, 0, 1), 4), undefined)

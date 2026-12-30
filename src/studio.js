@@ -55,6 +55,7 @@ function initialGroup(doc) {
 export class Studio {
   focused = false
   active = 0
+  collapsedGroups = new Set()
   tool = 0
   fill = false
   fillShape = 'Block'
@@ -156,6 +157,24 @@ export class Studio {
     }
     return this.groupTree
   }
+  get groupRows() {
+    const { order, depth } = this.tree
+    let foldedAt = Infinity
+    return order.filter((i) => {
+      if (depth[i] > foldedAt) return false
+      foldedAt = this.collapsedGroups.has(i) ? depth[i] : Infinity
+      return true
+    })
+  }
+  toggleBranch(i) {
+    if (this.collapsedGroups.has(i)) this.collapsedGroups.delete(i)
+    else this.collapsedGroups.add(i)
+    this.ui()
+  }
+  expandActivePath() {
+    for (let i = this.current.parent; i != null; i = this.groups[i].parent)
+      this.collapsedGroups.delete(i)
+  }
   get shown() {
     return this.tree.visible[this.active]
   }
@@ -181,6 +200,7 @@ export class Studio {
   menuOpen(name) {
     if (this.fly) this.view.fly(false)
     this.menu = this.menu === name ? '' : name
+    if (this.menu === 'groups') this.expandActivePath()
     this.ui()
   }
   persist() {
@@ -216,8 +236,16 @@ export class Studio {
       }
       this.future = []
     }
+    // Deletions can reindex the entire list. Never apply folds to unrelated rows.
+    if (doc.groups.length < this.groups.length) this.collapsedGroups?.clear()
+    const revealRow =
+      this.menu === 'groups' &&
+      (active !== this.active ||
+        doc.groups[active].parent !== this.current.parent ||
+        doc.groups.length !== this.groups.length)
     this.doc = doc
     this.active = active
+    if (revealRow) this.expandActivePath()
     if (!this.shown) this.focused = false
     this.refresh()
     clearTimeout(this.saveTimer)
@@ -358,6 +386,7 @@ export class Studio {
     if (!this.from) {
       if (!to.primary.newGroup && this.groups[to.primary.index].locked)
         return this.toast('Unlock this group to edit it')
+      this.fillMoveSize = this.size
       this.from = to
       this.refresh()
       return
@@ -404,9 +433,18 @@ export class Studio {
     this.tool = index
     this.refresh()
   }
+  get moveSize() {
+    return this.from ? this.fillMoveSize : this.size
+  }
   sizeBy(d) {
-    const next = Math.min(BLOCK, Math.max(1, this.size * 2 ** d))
-    if (next === this.size) return
+    const current = this.moveSize ?? this.size
+    const next = Math.min(BLOCK, Math.max(1, current * 2 ** d))
+    if (next === current) return
+    if (this.from) {
+      this.fillMoveSize = next
+      this.ui()
+      return
+    }
     this.setSize(next)
     if (this.tool >= 3) this.toast(next === 1 ? '1 bit' : next + ' bits')
   }
@@ -425,6 +463,7 @@ export class Studio {
     this.refresh()
   }
   reset(doc) {
+    this.collapsedGroups.clear()
     if (this.view?.ruler) this.view.ruler.pose = null
     if (this.editor) this.editor.kind = ''
     this.focused = false

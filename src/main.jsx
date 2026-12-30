@@ -4,7 +4,10 @@ import {
   Undo2,
   Redo2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  Gauge,
+  Lock,
   Download,
   Box,
   Boxes,
@@ -273,6 +276,17 @@ function Header() {
   )
 }
 function Groups() {
+  const selectedRow = useRef(null)
+  const wasOpen = useRef(false)
+  const open = s.menu === 'groups'
+  useLayoutEffect(() => {
+    if (open)
+      selectedRow.current?.scrollIntoView({
+        block: wasOpen.current ? 'nearest' : 'center',
+        inline: 'nearest',
+      })
+    wasOpen.current = open
+  }, [open, s.active, s.current.parent, s.groups.length])
   const count =
     s.view?.objects.reduce(
       (n, o) =>
@@ -293,6 +307,7 @@ function Groups() {
       <div className="row">
         <Button
           tip="Mesh groups"
+          aria-expanded={open}
           className="groups panel"
           onClick={() => s.menuOpen('groups')}
         >
@@ -335,52 +350,70 @@ function Groups() {
           </Button>
         </div>
         <div className="list">
-          {s.tree.order.map((i) => {
-            const g = s.groups[i]
-            const parent = s.groups[g.parent]
-            return (
-              <div
-                key={i}
-                className={'row ' + (i === s.active ? 'chosen' : '')}
-                style={{ paddingLeft: Math.min(7, s.tree.depth[i]) * 13 }}
-              >
-                <button
-                  onClick={() => s.choose(i)}
-                  title={
-                    parent ? g.name + ' · Child of ' + parent.name : g.name
-                  }
+          {open &&
+            s.groupRows.map((i) => {
+              const g = s.groups[i]
+              const hasChildren = s.tree.children[i].length > 0
+              const collapsed = s.collapsedGroups.has(i)
+              const parent = s.groups[g.parent]
+              return (
+                <div
+                  key={i}
+                  ref={i === s.active ? selectedRow : null}
+                  className={'row ' + (i === s.active ? 'chosen' : '')}
+                  style={{ paddingLeft: Math.min(7, s.tree.depth[i]) * 13 }}
                 >
-                  {s.tree.children[i].length ? (
-                    <FolderTree />
-                  ) : parent ? (
-                    <CornerDownRight />
+                  {hasChildren ? (
+                    <Button
+                      className="branchToggle"
+                      tip={(collapsed ? 'Expand ' : 'Collapse ') + g.name}
+                      aria-expanded={!collapsed}
+                      onClick={() => s.toggleBranch(i)}
+                    >
+                      {collapsed ? <ChevronRight /> : <ChevronDown />}
+                    </Button>
                   ) : (
-                    <Box />
+                    <span className="branchGap" aria-hidden="true" />
                   )}
-                  <span>{g.name}</span>
-                </button>
-                <GroupLock compact s={s} index={i} />
-                <Button
-                  tip={'Focus ' + g.name}
-                  onClick={() => {
-                    s.choose(i)
-                    s.menu = ''
-                    s.ui()
-                    s.view.focus()
-                  }}
-                >
-                  <Focus />
-                </Button>
-                <Button
-                  disabled={!!parent && !s.tree.visible[g.parent]}
-                  tip={(g.visible ? 'Hide ' : 'Show ') + g.name}
-                  onClick={() => s.update({ visible: !g.visible }, i)}
-                >
-                  {s.tree.visible[i] ? <Eye /> : <EyeOff />}
-                </Button>
-              </div>
-            )
-          })}
+                  <button
+                    className="groupName"
+                    aria-current={i === s.active ? 'true' : undefined}
+                    onClick={() => s.choose(i)}
+                    title={
+                      parent ? g.name + ' · Child of ' + parent.name : g.name
+                    }
+                  >
+                    {hasChildren ? (
+                      <FolderTree />
+                    ) : parent ? (
+                      <CornerDownRight />
+                    ) : (
+                      <Box />
+                    )}
+                    <span>{g.name}</span>
+                  </button>
+                  <GroupLock compact s={s} index={i} />
+                  <Button
+                    tip={'Focus ' + g.name}
+                    onClick={() => {
+                      s.choose(i)
+                      s.menu = ''
+                      s.ui()
+                      s.view.focus()
+                    }}
+                  >
+                    <Focus />
+                  </Button>
+                  <Button
+                    disabled={!!parent && !s.tree.visible[g.parent]}
+                    tip={(g.visible ? 'Hide ' : 'Show ') + g.name}
+                    onClick={() => s.update({ visible: !g.visible }, i)}
+                  >
+                    {s.tree.visible[i] ? <Eye /> : <EyeOff />}
+                  </Button>
+                </div>
+              )
+            })}
         </div>
         <label className="row parentField">
           Parent
@@ -792,50 +825,62 @@ function Bar() {
               <i />
               <Button
                 className="sizeStep"
-                tip="Smaller brush (Q)"
-                disabled={s.size === 1}
+                tip={s.from ? 'Move slower (Q)' : 'Smaller brush (Q)'}
+                disabled={s.moveSize === 1}
                 onClick={() => s.sizeBy(-1)}
               >
                 Q
               </Button>
-              <div className="relative">
-                <Button
-                  tip="Brush size (Q / E)"
-                  onClick={() => s.menuOpen('size')}
+              {s.from ? (
+                <span
+                  className="fillTravel"
+                  title="Fill size locked · Q / E adjust movement speed"
                 >
-                  <Box />
-                  <span className="brushLabel">
-                    {s.size === 1 ? '1 bit' : s.size + ' bits'}
-                  </span>
-                  <ChevronUp />
-                </Button>
-                <Menu id="size" className="up">
-                  {sizes.map((n, i) => (
-                    <button
-                      key={i}
-                      onClick={() => {
-                        s.menu = ''
-                        s.setSize(2 ** i)
-                      }}
-                    >
-                      <Box />
-                      {n}
-                      <small>
-                        {s.baseplate
-                          ? 2 ** i / BITS_PER_STUD +
-                            ' stud' +
-                            (2 ** i === BITS_PER_STUD ? '' : 's')
-                          : 2 ** i + '³'}
-                      </small>
-                      {s.size === 2 ** i && <Check />}
-                    </button>
-                  ))}
-                </Menu>
-              </div>
+                  <Lock /> {s.size} {s.size === 1 ? 'bit' : 'bits'}
+                  <output aria-label="Movement speed">
+                    <Gauge /> {s.moveSize / s.size}×
+                  </output>
+                </span>
+              ) : (
+                <div className="relative">
+                  <Button
+                    tip="Brush size (Q / E)"
+                    onClick={() => s.menuOpen('size')}
+                  >
+                    <Box />
+                    <span className="brushLabel">
+                      {s.size === 1 ? '1 bit' : s.size + ' bits'}
+                    </span>
+                    <ChevronUp />
+                  </Button>
+                  <Menu id="size" className="up">
+                    {sizes.map((n, i) => (
+                      <button
+                        key={i}
+                        onClick={() => {
+                          s.menu = ''
+                          s.setSize(2 ** i)
+                        }}
+                      >
+                        <Box />
+                        {n}
+                        <small>
+                          {s.baseplate
+                            ? 2 ** i / BITS_PER_STUD +
+                              ' stud' +
+                              (2 ** i === BITS_PER_STUD ? '' : 's')
+                            : 2 ** i + '³'}
+                        </small>
+                        {s.size === 2 ** i && <Check />}
+                      </button>
+                    ))}
+                  </Menu>
+                </div>
+              )}
               <Button
                 className="sizeStep"
-                tip="Larger brush (E)"
-                disabled={s.size === BLOCK}
+                tip={s.from ? 'Move faster (E)' : 'Larger brush (E)'}
+                disabled={s.moveSize === BLOCK}
                 onClick={() => s.sizeBy(1)}
               >
                 E
@@ -984,6 +1029,7 @@ function Help() {
     ['Fill tool / cancel selection', 'Backtick / Esc'],
     ['Cycle Fill shape', 'P'],
     ['From corner', 'Left or right click'],
+    ['Movement speed after From', 'Q / E'],
     ['To corner · fill / remove', 'Left / right click'],
     ['Reverse flight mouse Y', 'Y'],
     ['Select group', '5 + click'],
@@ -1058,10 +1104,11 @@ function Help() {
         <p>
           Press backtick for Fill. P cycles Block, Ramp and Repeat. Ramp makes
           one continuous slope. Repeat puts a slope in every brush cell. Turn
-          either slope with X, R or Z. Either mouse button marks From.
-          Left-click fills empty space inside the mint outline. Right-click
-          carves the pink shape. Esc cancels. Both endpoints count toward the
-          dimensions.
+          either slope with X, R or Z. Either mouse button marks From. While
+          choosing To, Q and E adjust only movement speed. The brush keeps its
+          original size. Left-click fills empty space inside the mint outline.
+          Right-click carves the pink shape. Esc cancels. Both endpoints count
+          toward the dimensions.
         </p>
         <p>
           Press V for cylinders and pipes. X, R and Z turn them around X, Y and

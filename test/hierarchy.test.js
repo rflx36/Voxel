@@ -139,6 +139,43 @@ test('duplicating an assembly keeps child transforms and remaps every link', () 
   assert.equal(studio.doc, a.doc)
   clearTimeout(studio.saveTimer)
 })
+test('folding branches is independent of scene visibility, and opening groups reveals the selected path', (t) => {
+  const s = Object.assign(Object.create(Studio.prototype), rig(), {
+    fly: false,
+    active: 1,
+    ui() {},
+    toast() {},
+    history: [],
+    future: [],
+    collapsedGroups: new Set(),
+  })
+  t.after(() => clearTimeout(s.saveTimer))
+  s.add(true)
+  s.choose(3)
+  const before = save(s.doc)
+  s.menuOpen('groups')
+  s.toggleBranch(4)
+  s.toggleBranch(2)
+  s.toggleBranch(1)
+  assert.deepEqual(s.groupRows, [0, 1, 4])
+  s.toggleBranch(1)
+  assert.deepEqual(s.groupRows, [0, 1, 2, 4])
+  s.toggleBranch(1)
+  assert.equal(s.active, 3)
+  assert.equal(save(s.doc), before)
+  assert.equal(s.history.length, 1)
+  s.menuOpen('groups')
+  s.menuOpen('groups')
+  assert.deepEqual(s.groupRows, [0, 1, 2, 3, 4])
+  assert.ok(s.collapsedGroups.has(4))
+  s.setParent(5)
+  assert.ok(s.groupRows.includes(3))
+  assert.ok(!s.collapsedGroups.has(4))
+  s.choose(5)
+  s.toggleBranch(5)
+  s.add(false, true)
+  assert.ok(s.groupRows.includes(s.active))
+})
 test('cycles, invalid parents, and locked edits are rejected atomically', () => {
   const a = rig()
   a.doc.groups[3].locked = true

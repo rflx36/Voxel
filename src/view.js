@@ -833,7 +833,11 @@ export class View {
     )
     if (!v.lengthSq()) return
     this.aimed = true
-    const speed = movementSpeed(this.distance, this.s.fly, this.s.size)
+    const speed = movementSpeed(
+      this.distance,
+      this.s.fly,
+      this.s.moveSize ?? this.s.size,
+    )
     v.normalize()
       .applyAxisAngle(new V(0, 1, 0), this.yaw)
       .multiplyScalar(speed * dt)

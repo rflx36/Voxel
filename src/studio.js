@@ -1,4 +1,5 @@
 import { pickShape, rotateCell, sampleCell } from './pick-shape.js'
+import { applyRegion, selectRegion } from './marquee.js'
 import { fillRegion, fillError, fillShapes } from './fill.js'
 import { maxThickness, orientSection, resolvedRound } from './cylinder.js'
 import { sectionBits } from './cross-section.js'
@@ -58,6 +59,8 @@ export class Studio {
   collapsedGroups = new Set()
   tool = 0
   fill = false
+  marquee = false
+  selection = null
   fillShape = 'Block'
   fillDirection = 0
   baseplate = false
@@ -84,6 +87,7 @@ export class Studio {
     return this.slope && this.direction >= cornerOffset
   }
   get slot() {
+    if (this.marquee) return 12
     if (this.fill) return 11
     return this.cylinder ? 10 : this.slope ? (this.corner ? 9 : 8) : this.tool
   }
@@ -157,6 +161,15 @@ export class Studio {
     }
     return this.groupTree
   }
+  // Root wrappers affect the icon only. Folding uses the real tree depth.
+  isTopParent(i) {
+    const { children, depth } = this.tree
+    if (!children[i].length) return false
+    return (
+      depth[i] === 0 ||
+      (depth[i] === 1 && /root/i.test(this.groups[this.groups[i].parent].name))
+    )
+  }
   get groupRows() {
     const { order, depth } = this.tree
     let foldedAt = Infinity
@@ -216,6 +229,7 @@ export class Studio {
   }
   change(doc, active = this.active, merge = false) {
     this.from = null
+    this.selection = null
     if (!merge) {
       this.history.push(this.snapshot)
       if (this.history.length > 40) this.history.shift()
@@ -271,6 +285,7 @@ export class Studio {
   }
   choose(i) {
     this.from = null
+    this.selection = null
     this.active = i
     if (!this.shown) this.reveal()
     else this.refresh()
@@ -305,6 +320,7 @@ export class Studio {
   get canTurn() {
     return (
       this.tool === 0 &&
+      !this.marquee &&
       (!this.fill || this.fillSlope) &&
       !this.sampling &&
       !this.editor?.enabled
@@ -381,7 +397,31 @@ export class Studio {
       'Copied cell · ' + this.size + (this.size === 1 ? ' bit' : ' bits'),
     )
   }
+  selectionAction(action) {
+    this.selection.action = action
+    this.selection.offset = [0, 0, 0]
+    this.refresh()
+  }
+  cancelSelection() {
+    this.from = null
+    this.selection = null
+    this.refresh()
+  }
+  applySelection(name) {
+    try {
+      const { groups, active } = applyRegion(this.groups, this.selection, name)
+      this.change({ ...this.doc, groups }, active)
+      this.toast(
+        name ? 'Separated into ' + groups[active].name : 'Selection moved',
+      )
+    } catch (error) {
+      this.toast(error.message)
+    }
+  }
   fillClick(to, remove, eye) {
+    if (this.selection) return
+    if (this.marquee && (!to || to.primary.newGroup))
+      return this.toast('Aim at editable voxels on the same grid')
     if (!to) return this.toast('Aim at a block or the ground')
     if (!this.from) {
       if (!to.primary.newGroup && this.groups[to.primary.index].locked)
@@ -389,6 +429,20 @@ export class Studio {
       this.fillMoveSize = this.size
       this.from = to
       this.refresh()
+      return
+    }
+    if (this.marquee) {
+      const area = fillRegion(this.from, to, this.size)
+      const error = fillError(area)
+      if (error) return this.toast(error)
+      try {
+        this.selection = selectRegion(this.groups, area)
+      } catch (error) {
+        return this.toast(error.message)
+      }
+      this.from = null
+      if (this.fly) this.view.fly(false)
+      else this.refresh()
       return
     }
     const region = fillRegion(
@@ -410,8 +464,10 @@ export class Studio {
   }
   setTool(index, fragment = null) {
     this.from = null
+    this.selection = null
     this.fragment = fragment
     this.fill = index === 11
+    this.marquee = index === 12
     if (this.editor) this.editor.kind = ''
     this.cylinder = index === 10
     if (this.cylinder) this.fitWall()
@@ -419,9 +475,9 @@ export class Studio {
     if (this.slope)
       this.direction =
         (this.direction % cornerOffset) + (index === 9 ? cornerOffset : 0)
-    if (this.slope || this.cylinder || this.fill) index = 0
+    if (this.slope || this.cylinder || this.fill || this.marquee) index = 0
     if (this.view) this.view.pressed = null
-    if (this.fill) this.precision = false
+    if (this.fill || this.marquee) this.precision = false
     this.menu = ''
     if (this.fly && index >= 5) this.view.fly(false)
     if (!this.shown) {
@@ -437,6 +493,7 @@ export class Studio {
     return this.from ? this.fillMoveSize : this.size
   }
   sizeBy(d) {
+    if (this.selection) return
     const current = this.moveSize ?? this.size
     const next = Math.min(BLOCK, Math.max(1, current * 2 ** d))
     if (next === current) return
@@ -451,6 +508,7 @@ export class Studio {
   setSize(size) {
     if (size !== this.size) {
       this.from = null
+      this.selection = null
       this.fragment = null
     }
     this.size = size
@@ -470,6 +528,7 @@ export class Studio {
     this.menu = ''
     this.tool = 0
     this.fill = false
+    this.marquee = false
     this.fragment = null
     this.slope = false
     this.cylinder = false
@@ -522,6 +581,7 @@ export class Studio {
     this.focused = false
     this.menu = child ? 'groups' : ''
     this.fill = false
+    this.marquee = false
     this.fragment = null
     this.slope = false
     this.cylinder = false

@@ -126,7 +126,10 @@ export function brush(
             continue
           if (mode === 'Paint' && old === color) continue
         }
-        let value = carving || (piece && !shape) ? EMPTY : color
+        let value =
+          carving || (piece && !shape)
+            ? EMPTY
+            : (region?.colorAt?.(x, y, z) ?? color)
         if (cuts && mode !== 'Paint') {
           if (wall && !carving) {
             cuts.set(id * 8 + slot, shape === 1 ? wall.both : wall.inner)

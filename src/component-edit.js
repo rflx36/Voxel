@@ -90,6 +90,7 @@ export class ComponentEdit {
   setKind(kind) {
     const s = this.s
     s.from = null
+    s.selection = null
     this.kind = kind === this.kind ? '' : kind
     s.menu = ''
     this.clear()

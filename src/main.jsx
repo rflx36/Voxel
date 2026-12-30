@@ -11,7 +11,6 @@ import {
   Download,
   Box,
   Boxes,
-  FolderTree,
   CornerDownRight,
   FilePlus2,
   FolderOpen,
@@ -39,6 +38,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { rulerDefaults, rulerLimits } from './avatar-ruler.js'
+import { MarqueeActions } from './marquee-ui.jsx'
 import { fillShapes } from './fill.js'
 import { orientations } from './ramp.js'
 import { CHECKER, modeNames as modes } from './checker.js'
@@ -51,7 +51,7 @@ import {
   STUDS_PER_METER,
   BITS_PER_METER,
 } from './mesh.js'
-import { Cube, Sprite } from './icons.jsx'
+import { Cube, HierarchyIcon, Sprite } from './icons.jsx'
 import { GroupLock, ComponentModes, EditPanel } from './mesh-ui.jsx'
 import { CylinderControls } from './cylinder-ui.jsx'
 import { CommandPanel } from './command-panel.jsx'
@@ -311,7 +311,7 @@ function Groups() {
           className="groups panel"
           onClick={() => s.menuOpen('groups')}
         >
-          <Layers />
+          <HierarchyIcon topParent={s.isTopParent(s.active)} />
           {s.current.name}
           <ChevronDown />
         </Button>
@@ -383,13 +383,7 @@ function Groups() {
                       parent ? g.name + ' · Child of ' + parent.name : g.name
                     }
                   >
-                    {hasChildren ? (
-                      <FolderTree />
-                    ) : parent ? (
-                      <CornerDownRight />
-                    ) : (
-                      <Box />
-                    )}
+                    <HierarchyIcon topParent={s.isTopParent(i)} />
                     <span>{g.name}</span>
                   </button>
                   <GroupLock compact s={s} index={i} />
@@ -757,6 +751,7 @@ function BrushTurns() {
     </div>
   )
 }
+const slotKey = (i) => ['V', '`', 'M'][i - 10] ?? (i + 1) % 10
 function Bar() {
   const g = s.current,
     transform = s.tool >= 5
@@ -765,10 +760,14 @@ function Bar() {
     <section className="bottom">
       {s.editor?.enabled ? (
         <EditPanel s={s} />
+      ) : s.selection ? (
+        <MarqueeActions s={s} />
       ) : (
         <div className="settings panel row">
           {s.sampling ? (
             <strong>Eyedropper</strong>
+          ) : s.marquee ? (
+            <strong>Marquee · {s.from ? 'To' : 'From'}</strong>
           ) : s.fill ? (
             <>
               <strong>
@@ -815,7 +814,7 @@ function Bar() {
               <kbd>Shift</kbd> {s.separateSlope ? 'Separate' : 'Keep separate'}
             </span>
           )}
-          {s.fly && !s.fill && !s.sampling && s.tool < 2 && (
+          {s.fly && !s.fill && !s.marquee && !s.sampling && s.tool < 2 && (
             <span className={'snapHint' + (s.precision ? ' active' : '')}>
               <kbd>C</kbd> {s.precision ? '1-bit snap' : 'Fine snap'}
             </span>
@@ -834,7 +833,7 @@ function Bar() {
               {s.from ? (
                 <span
                   className="fillTravel"
-                  title="Fill size locked · Q / E adjust movement speed"
+                  title="Brush size locked · Q / E adjust movement speed"
                 >
                   <Lock /> {s.size} {s.size === 1 ? 'bit' : 'bits'}
                   <output aria-label="Movement speed">
@@ -885,7 +884,7 @@ function Bar() {
               >
                 E
               </Button>
-              {s.tool !== 1 && (
+              {s.tool !== 1 && !s.marquee && (
                 <>
                   <i />
                   <div className="relative">
@@ -970,23 +969,18 @@ function Bar() {
         </div>
       )}
       <div className="bar panel">
-        {[...tools, 'Slope', 'Corner wedge', 'Cylinder', 'Fill'].map(
+        {[...tools, 'Slope', 'Corner wedge', 'Cylinder', 'Fill', 'Marquee'].map(
           (name, i) => (
             <React.Fragment key={name}>
               {i === 4 && <i />}
               <Button
-                tip={
-                  name +
-                  ' (' +
-                  (i === 11 ? '`' : i === 10 ? 'V' : (i + 1) % 10) +
-                  ')'
-                }
+                tip={name + ' (' + slotKey(i) + ')'}
                 aria-pressed={
                   !s.editor?.enabled && (s.sampling ? 3 : s.slot) === i
                 }
                 onClick={() => s.setTool(i)}
               >
-                <small>{i === 11 ? '`' : i === 10 ? 'V' : (i + 1) % 10}</small>
+                <small>{slotKey(i)}</small>
                 <Sprite
                   index={i}
                   color={colorHex(s.color)}
@@ -1027,6 +1021,7 @@ function Help() {
     ['Preview / sample color', 'Hold Alt / Alt + LMB'],
     ['Copy current bit cell without color', 'Middle click'],
     ['Fill tool / cancel selection', 'Backtick / Esc'],
+    ['Marquee selection', 'M'],
     ['Cycle Fill shape', 'P'],
     ['From corner', 'Left or right click'],
     ['Movement speed after From', 'Q / E'],
@@ -1109,6 +1104,13 @@ function Help() {
           original size. Left-click fills empty space inside the mint outline.
           Right-click carves the pink shape. Esc cancels. Both endpoints count
           toward the dimensions.
+        </p>
+        <p>
+          Press M for Marquee. Click From and To on the same group to select
+          voxels without editing them. Separate creates a named group beside the
+          original. Move previews local offsets in whole bits. Drag the arrows
+          or type X, Y and Z, then Apply. Moved bits overwrite other bits in the
+          same group. Esc goes back or cancels.
         </p>
         <p>
           Press V for cylinders and pipes. X, R and Z turn them around X, Y and
@@ -1218,17 +1220,23 @@ function App() {
             <Mouse />
             {s.sampling
               ? 'LMB sample color'
-              : s.fill
-                ? s.from
-                  ? 'Esc cancel'
-                  : 'LMB / RMB start'
-                : s.fly
-                  ? s.tool < 2
-                    ? s.slope || s.cylinder || s.fragment?.mesh
-                      ? 'LMB place · RMB carve shape'
-                      : 'LMB place · RMB destroy'
-                    : 'Mouse look'
-                  : 'RMB orbit'}
+              : s.selection
+                ? 'RMB orbit · Esc back'
+                : s.marquee
+                  ? s.from
+                    ? 'Click To · Esc cancel'
+                    : 'Click From'
+                  : s.fill
+                    ? s.from
+                      ? 'Esc cancel'
+                      : 'LMB / RMB start'
+                    : s.fly
+                      ? s.tool < 2
+                        ? s.slope || s.cylinder || s.fragment?.mesh
+                          ? 'LMB place · RMB carve shape'
+                          : 'LMB place · RMB destroy'
+                        : 'Mouse look'
+                      : 'RMB orbit'}
           </span>
           <span>
             <kbd>W A S D</kbd>Move

@@ -1,3 +1,4 @@
+import { MarqueePreview } from './marquee-preview.js'
 import { FillPreview, fillCorner } from './fill.js'
 import { ComponentEdit } from './component-edit.js'
 import { paintedMaterial } from './paint.js'
@@ -36,7 +37,7 @@ const blackWire = new T.MeshBasicMaterial({
   color: 0x000000,
   depthWrite: false,
 })
-const slotOrder = [0, 8, 9, 10, 11, 1, 2, 3, 4, 5, 6, 7]
+const slotOrder = [0, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7]
 
 // Flight holds a steady pace after focusing. Orbit navigation also respects
 // camera distance. Both scale all three axes by the current brush size.
@@ -176,7 +177,8 @@ export class View {
       this.cam.near = 0.25
     }
     this.region = new FillPreview(canvas)
-    this.scene.add(this.region)
+    this.marquee = new MarqueePreview()
+    this.scene.add(this.region, this.marquee)
     this.cursor = new T.Group()
     const cube = new T.BoxGeometry(1, 1, 1)
     const outline = new BrushOutline(cube)
@@ -204,6 +206,11 @@ export class View {
       if (edit.enabled) edit.start()
     })
     ctl.addEventListener('objectChange', () => {
+      if (s.selection) {
+        this.marquee.snap()
+        s.ui()
+        return
+      }
       if (edit.enabled) {
         edit.preview()
         r.shadowMap.needsUpdate = true
@@ -223,6 +230,10 @@ export class View {
       r.shadowMap.needsUpdate = true
     })
     ctl.addEventListener('mouseUp', () => {
+      if (s.selection) {
+        this.transforming = false
+        return
+      }
       if (edit.enabled) {
         this.transforming = false
         edit.finish()
@@ -345,6 +356,11 @@ export class View {
     ctl.setSpace('world')
     ctl.setSize(0.85)
     edit.sync()
+    this.marquee.sync(
+      s.selection,
+      s.selection && objects[s.selection.index].children[0].matrixWorld,
+      s.fly ? null : ctl,
+    )
     if (
       !edit.enabled &&
       !s.current.locked &&
@@ -571,7 +587,7 @@ export class View {
     this.region.hide()
     if (
       !clean &&
-      s.fill &&
+      (s.fill || s.marquee) &&
       s.from &&
       !s.menu &&
       !s.sampling &&
@@ -580,7 +596,8 @@ export class View {
       !this.hover
     )
       this.region.show(s.from, null, s.size, cam, s.fillShape, s.fillDirection)
-    if (s.fly && (this.aimed || s.fill || s.sampling) && !clean) this.preview()
+    if (s.fly && (this.aimed || s.fill || s.marquee || s.sampling) && !clean)
+      this.preview()
     if (!s.fly && !clean && this.hover && !this.transforming)
       this.preview(this.hover)
     if (this.target.distanceTo(this.sun.target.position) > this.distance * 0.35)
@@ -618,6 +635,7 @@ export class View {
   picture(cb) {
     const els = [
       this.s.editor.frame,
+      this.marquee,
       this.grid,
       this.bound,
       this.cursor,
@@ -681,6 +699,11 @@ export class View {
     )
   }
   fillTarget(e) {
+    if (this.s.marquee) {
+      // Take the occupied side of a face, even when the second click is RMB.
+      const hit = this.hit(e, 1) ?? this.hit(e, 0)
+      return hit?.newGroup ? undefined : fillCorner(hit)
+    }
     return fillCorner(this.hit(e, 0), this.hit(e, 1))
   }
   sample(on) {
@@ -702,13 +725,14 @@ export class View {
       s.menu
     )
       return
-    if (s.fill && !s.sampling) {
+    if (s.selection) return
+    if ((s.fill || s.marquee) && !s.sampling) {
       this.region.show(
         s.from,
         this.fillTarget(e),
         s.size,
         this.cam,
-        s.fillShape,
+        s.marquee ? 'Marquee' : s.fillShape,
         s.fillDirection,
       )
       return
@@ -953,6 +977,7 @@ export class View {
       e.preventDefault()
       this.pressed = null
       drag = { x: e.clientX, y: e.clientY, b: e.button, painted: false }
+      if (s.selection) return
       if (e.button === 1) {
         if (s.fly) s.copyShape(this.hit(e, 4))
         else drag.click = () => s.copyShape(this.hit(e, 4))
@@ -960,7 +985,7 @@ export class View {
       }
       if (e.button === 2 && (s.sampling || e.altKey)) return
       if (
-        s.fill &&
+        (s.fill || s.marquee) &&
         !s.editor.enabled &&
         (e.button === 2 || (e.button === 0 && !e.altKey && !s.sampling))
       ) {
@@ -1086,7 +1111,7 @@ export class View {
         if (e.ctrlKey || e.shiftKey)
           (s.editor.enabled ? s.editor : s).sizeBy(-d)
         else if (s.fly || e.altKey) {
-          const count = s.fly ? 9 : slotOrder.length
+          const count = s.fly ? 10 : slotOrder.length
           const i = slotOrder.indexOf(s.slot)
           s.setTool(slotOrder[(i + d + count) % count])
         } else {
@@ -1116,6 +1141,12 @@ export class View {
       }
       if (s.menu === 'commands') {
         if (e.key === 'Escape') s.menuOpen('commands')
+        return
+      }
+      if (s.selection && !s.menu && e.key === 'Escape') {
+        e.preventDefault()
+        if (s.selection.action) s.selectionAction('')
+        else s.cancelSelection()
         return
       }
       if (e.target?.tagName === 'SELECT') return
@@ -1196,6 +1227,7 @@ export class View {
         e.preventDefault()
         s.setTool(11)
       }
+      if (k === 'KeyM') s.setTool(12)
       if (k === 'KeyV') s.setTool(10)
       if (k === 'KeyP' && s.fill && !s.editor.enabled && !s.sampling)
         s.setFillShape()
@@ -1243,7 +1275,7 @@ export class View {
         s.grid = !s.grid
         s.refresh()
       }
-      if (k === 'KeyC' && s.fill) return
+      if (k === 'KeyC' && (s.fill || s.marquee)) return
       if (k === 'KeyC' && s.fly && s.tool < 2) this.precision(true)
       else if (!s.editor.enabled && (k === 'KeyC' || k === 'KeyB'))
         s.menuOpen('color')

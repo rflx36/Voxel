@@ -139,6 +139,22 @@ test('duplicating an assembly keeps child transforms and remaps every link', () 
   assert.equal(studio.doc, a.doc)
   clearTimeout(studio.saveTimer)
 })
+test('hierarchy icons treat branches directly inside a top-level Root as top parents', () => {
+  const groups = ['Rig ROOT', 'Door', 'Wheel', 'Grip', 'Pane', 'Loose'].map(
+    (name) => group(name),
+  )
+  groups[1].parent = 0
+  groups[2].parent = 1
+  groups[3].parent = 2
+  groups[4].parent = 0
+  const s = Object.assign(Object.create(Studio.prototype), { doc: { groups } })
+  const icons = () => groups.map((_, i) => s.isTopParent(i))
+  assert.deepEqual(icons(), [true, true, false, false, false, false])
+  assert.deepEqual(s.tree.depth, [0, 1, 2, 3, 1, 0])
+  groups[0].name = 'Assembly'
+  groups[1].name = 'Root'
+  assert.deepEqual(icons(), [true, false, false, false, false, false])
+})
 test('folding branches is independent of scene visibility, and opening groups reveals the selected path', (t) => {
   const s = Object.assign(Object.create(Studio.prototype), rig(), {
     fly: false,

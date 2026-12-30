@@ -22,6 +22,8 @@ In flight, the lower-right hand holds the current block, pickaxe, brush or eyedr
 
 **Middle-click** copies the brush without changing your color. It works on cubes, wedges, corner wedges and cylinders, including pipe walls. New placements retain their brush size and cylinder cut grid in editable files. Older merged surfaces may have lost their original brush settings. Voxel uses surviving shape boundaries or estimates the largest aligned solid cube. Manual mesh faces have no voxel brush.
 
+**M** equips Marquee. Click **From** and **To** with either mouse button on the same group grid. Both brush cells count. Q and E adjust travel speed while choosing To. The editor highlights the selected voxels and releases the cursor without changing the project. **Separate** suggests an editable name and creates a sibling group with a centered pivot. **Move** previews a copy over the original. Drag the arrows or enter local X, Y and Z offsets in whole bits, then **Apply**. Moved bits overwrite occupied bits in the same group. Empty gaps in the selection leave destination bits intact. Esc goes back or cancels. Each confirmed change is one undo step. Marquee works on editable voxels, including voxels added after a manual mesh edit. Use component editing for manual triangles.
+
 **Backtick** (the key below Esc) equips Fill. Click either button to mark **From**, then aim at **To** on the same group grid. Choose **Block** for a box, **Ramp** for a single continuous incline across the selection, or **Repeat** for one slope per brush-sized cell. Press **P** to cycle these choices and **X / R / Z** to turn either slope. Left-click fills empty space inside the mint shape. Right-click cuts the pink shape. On bare ground only placement is available. Counts are in brush-sized cells along X, Y and Z, including both endpoints. Each operation is one undo step and leaves Fill equipped. While choosing **To**, Q and E change movement speed only. The brush stays at its original size, and speed returns to normal after placement, removal or cancellation. Esc or switching tools cancels the pending selection. In free cursor mode, right-drag still orbits and middle-drag still pans.
 
 Choose the project name in the header to rename the scene, start with one block, open a .voxel file or load the sample. The editor autosaves one workspace per browser storage location. Download a .voxel file before starting another project or switching between localhost and the offline file.
@@ -48,6 +50,7 @@ Choose the project name in the header to rename the scene, start with one block,
 | 4 or Alt + left-click | Sample a bit color |
 | Middle-click | Copy voxel shape and brush settings |
 | Backtick | Select Fill for placement or removal |
+| M | Marquee, select a box of voxels to move or separate |
 | P with Fill | Cycle Block, Ramp and Repeat |
 | Hold C in flight with Place or Carve | Show the face grid and snap the brush in 1-bit steps |
 | B or C with a free cursor | Open the palette and hex field |

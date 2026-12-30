@@ -1,5 +1,27 @@
 import React from 'react'
 
+export function HierarchyIcon({ topParent }) {
+  return topParent ? (
+    <svg className="group-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="5" y="0.5" width="6.5" height="6.5" rx="1" fill="#ffb721" />
+      <rect x="1" y="8.5" width="6.5" height="6.5" rx="1" fill="#16bfff" />
+      <rect x="9" y="8.5" width="6.5" height="6.5" rx="1" fill="#ff57ca" />
+    </svg>
+  ) : (
+    <svg
+      className="mesh-icon"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="7" />
+      <ellipse cx="8" cy="8" rx="3" ry="7" />
+      <path d="M2 4.5Q8 6.2 14 4.5M1 8H15M2 11.5Q8 9.8 14 11.5" />
+    </svg>
+  )
+}
+
 export function Cube({ color = '#ffafc0', logo = false }) {
   return (
     <svg viewBox="0 0 32 34" aria-hidden="true" fill={color}>
@@ -54,6 +76,25 @@ function CheckerCube() {
   )
 }
 export function Sprite({ index, color, checked }) {
+  if (index === 12)
+    return (
+      <svg viewBox="0 0 32 34" aria-hidden="true">
+        <rect
+          x="3"
+          y="4"
+          width="26"
+          height="26"
+          rx="3"
+          stroke="#9eeaff"
+          strokeWidth="2.2"
+          strokeDasharray="4 2"
+          fill="#70d9ff22"
+        />
+        <path d="M8 13 16 9 24 13 16 17Z" fill="#c4f6ff" />
+        <path d="M8 13 16 17V26L8 22Z" fill="#66caec" />
+        <path d="M16 17 24 13V22L16 26Z" fill="#4285af" />
+      </svg>
+    )
   if (index === 11)
     return (
       <svg viewBox="0 0 32 34" aria-hidden="true">

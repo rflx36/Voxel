@@ -219,7 +219,10 @@ export class FillPreview extends Group {
     this.info.hidden = false
     const info =
       [
-        place && 'LMB ' + shape.toLowerCase() + '  ' + dims(place),
+        place &&
+          (shape === 'Marquee'
+            ? 'Select  '
+            : 'LMB ' + shape.toLowerCase() + '  ') + dims(place),
         remove && 'RMB remove  ' + dims(remove),
       ]
         .filter(Boolean)

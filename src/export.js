@@ -3,7 +3,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { hierarchy } from './hierarchy.js'
 import { checker } from './checker.js'
 import { quat } from './project.js'
-import { BLOCK } from './mesh.js'
+import { BITS_PER_METER } from './mesh.js'
 import { groupGeometry } from './surface.js'
 import { paintMap } from './paint.js'
 
@@ -32,7 +32,7 @@ export async function exportModel(groups, geometryFor, checked = false) {
       const g = groups[i]
       const node = (nodes[i] = makeNode(g, i))
       node.name = g.name
-      node.position.fromArray(g.position).divideScalar(BLOCK)
+      node.position.fromArray(g.position).divideScalar(BITS_PER_METER)
       node.quaternion.copy(quat(g))
       ;(nodes[g.parent] ?? scene).add(node)
     }
@@ -59,7 +59,8 @@ export async function exportModel(groups, geometryFor, checked = false) {
       else local.deleteAttribute('uv')
       if (source !== preview) source.dispose()
       local.translate(...g.pivot.map((x) => -x))
-      local.scale(1 / BLOCK, 1 / BLOCK, 1 / BLOCK)
+      const scale = 1 / BITS_PER_METER
+      local.scale(scale, scale, scale)
       return new Mesh(local, mat)
     }
     if (!scene.children.length) return null

@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { batchSchema, inspectSchema, example } from './src/commands.js'
 import { project } from './agent-project.js'
+import { BITS_PER_STUD, BITS_PER_METER, BLOCK } from './src/mesh.js'
 import casterExample from './examples/caster.json' with { type: 'json' }
 import pipeExample from './examples/pipe.json' with { type: 'json' }
 
@@ -34,8 +35,7 @@ tool(
   'Get Voxel command conventions and a working example batch.',
   {},
   () => ({
-    coordinates:
-      '16 bits per block. XYZ, Y up. at is the local minimum corner. size defaults to 16 for cubes and wedges, 1 for circles and cylinders. fill count is in pieces. delete and paint use bit extents.',
+    coordinates: `${BLOCK} bits per block, ${BITS_PER_STUD} bits per stud, ${BITS_PER_METER} bits per meter. XYZ, Y up. at is the local minimum corner. size defaults to 16 for cubes and wedges, 1 for circles and cylinders. fill count is in pieces. delete and paint use bit extents.`,
     rotation:
       'Piece angles are 90-degree steps applied in X, Y, Z order like keys X, R, Z. Default wedge descends toward +X. Y 90 turns downhill to +Z. Corner also slopes toward -Z at zero rotation.',
     groups:

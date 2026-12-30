@@ -9,7 +9,16 @@ import {
 } from './cylinder.js'
 import { z } from 'zod'
 import { group, liveBits, groupCells, brush } from './project.js'
-import { bitAt, bitCount, cutAt, BLOCK, unpack, EMPTY } from './mesh.js'
+import {
+  bitAt,
+  bitCount,
+  cutAt,
+  BLOCK,
+  BITS_PER_STUD,
+  BITS_PER_METER,
+  unpack,
+  EMPTY,
+} from './mesh.js'
 import { hasSection } from './cross-section.js'
 import { cornerOffset, rotateWedge } from './ramp.js'
 
@@ -423,6 +432,8 @@ export function describe({ doc, active }, query = {}) {
     name: doc.name,
     active,
     bitsPerBlock: BLOCK,
+    bitsPerStud: BITS_PER_STUD,
+    bitsPerMeter: BITS_PER_METER,
     groups: doc.groups.map((g, index) => ({
       index,
       name: g.name,

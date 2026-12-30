@@ -2,11 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { View, clickTool, movementSpeed } from '../src/view.js'
-import { Daylight, BITS_PER_STUD, STUDS_PER_METER } from '../src/daylight.js'
+import { Daylight } from '../src/daylight.js'
 import { FaceGrid } from '../src/face-grid.js'
 import { bitCount } from '../src/mesh.js'
 import { group, blank, quat, brush } from '../src/project.js'
-import { geometry, BLOCK } from '../src/mesh.js'
+import {
+  geometry,
+  BLOCK,
+  BITS_PER_METER,
+  BITS_PER_STUD,
+  STUDS_PER_METER,
+} from '../src/mesh.js'
 import { groundFrame, surfaceHit } from '../src/placement.js'
 
 const V = T.Vector3
@@ -135,9 +141,11 @@ test('baseplate is aligned at four studs per meter and preserves the ground surf
   const plate = floor.material
   assert.notEqual(plate, grass)
   assert.equal(STUDS_PER_METER, 4)
-  assert.equal(BITS_PER_STUD, 4)
+  assert.equal(BITS_PER_STUD, 8)
   const repeat = floor.geometry.parameters.width / plate.map.repeat.x
-  assert.equal(repeat / 8, BLOCK / 4)
+  assert.equal(BITS_PER_METER, 32)
+  assert.equal(repeat, 64)
+  assert.equal(repeat / 8, BITS_PER_STUD)
   day.follow({ position: new V(777, 42, -499) })
   assert.equal((floor.position.x / repeat) % 1, 0)
   assert.equal(Math.abs((floor.position.z / repeat) % 1), 0)
@@ -185,7 +193,8 @@ test('baseplate lines match actual brush cells across grid offsets, turns and ca
       assert.equal(pick.newGroup, !frame)
       const uv = uvAt(pick.position)
       // The brush center is half a brush step from the closest grid line.
-      for (const v of uv.toArray()) isInteger((v * 2 * BLOCK) / size - 0.5)
+      for (const v of uv.toArray())
+        isInteger((v * 2 * BITS_PER_METER) / size - 0.5)
       const grid = pick.position.clone().applyMatrix4(day.worldToGrid)
       for (const v of [grid.x, grid.z]) isInteger(v / size - 0.5)
       day.follow({ position: new V(-1100, 80, 795) }, frame)
@@ -201,18 +210,18 @@ test('checker baseplate uses contrasting tiles with four equal subdivisions per 
   const red = (x, y) =>
     image.data[
       4 *
-        (Math.floor((x * image.width) / (2 * BLOCK)) +
-          image.width * Math.floor((y * image.height) / (2 * BLOCK)))
+        (Math.floor((x * image.width) / (2 * BITS_PER_METER)) +
+          image.width * Math.floor((y * image.height) / (2 * BITS_PER_METER)))
     ]
-  assert.ok(Math.abs(red(2, 2) - red(18, 2)) >= 25)
-  assert.equal(red(2, 2), red(18, 18))
-  for (const at of [0, 16]) {
-    assert.ok(red(at, 2) < red(4, 2))
-    assert.ok(red(2, at) < red(2, 4))
-    for (const delta of [4, 8, 12]) {
+  assert.ok(Math.abs(red(4, 4) - red(36, 4)) >= 25)
+  assert.equal(red(4, 4), red(36, 36))
+  for (const at of [0, 32]) {
+    assert.ok(red(at, 4) < red(8, 4))
+    assert.ok(red(4, at) < red(4, 8))
+    for (const delta of [8, 16, 24]) {
       const p = at + delta
-      assert.ok(red(p, 2) < red(p + 2, 2))
-      assert.ok(red(2, p) < red(2, p + 2))
+      assert.ok(red(p, 4) < red(p + 4, 4))
+      assert.ok(red(4, p) < red(4, p + 4))
     }
   }
 })
@@ -344,6 +353,18 @@ test('face snap remains flush with offset ledges for both signs and on rotated a
     }
 })
 
+test('fine ground grid highlights one stud at a time without changing single-bit precision', () => {
+  const { hit, state } = fixture([group('Empty')])
+  Object.assign(state, { precision: true, tool: 0, size: 8 })
+  const grid = new FaceGrid()
+  const aim = hit([11, 36, 11], [0, -1, 0])
+  grid.show(aim, true)
+  assert.equal(grid.material.uniforms.majorStep.value, 8)
+  const next = hit([12, 36, 11], [0, -1, 0])
+  assert.equal(next.base[0] - aim.base[0], 1)
+  grid.show(next, false)
+  assert.equal(grid.material.uniforms.majorStep.value, 4)
+})
 test('fine ground alignment preserves all sizes, support and negative coordinates', () => {
   const { hit, state } = fixture([group('Empty')])
   Object.assign(state, { precision: true, tool: 0 })

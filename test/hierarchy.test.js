@@ -185,12 +185,12 @@ test('GLB keeps empty assemblies and per-mesh pivots in both modes and prunes hi
       const g = groups[i + 1]
       near(
         node.translation ?? [0, 0, 0],
-        g.position.map((v) => v / 16),
+        g.position.map((v) => v / 32),
       )
       assert.deepEqual(node.rotation ?? [0, 0, 0, 1], quat(g).toArray())
     }
     const pos = glb.meshes[wheel.mesh].primitives[0].attributes.POSITION
-    near(glb.accessors[pos].min, [-7 / 16, -10 / 16, -11 / 16])
+    near(glb.accessors[pos].min, [-7 / 32, -10 / 32, -11 / 32])
   }
   groups[3].visible = false
   assert.equal((await parse(false)).nodes.length, 2)

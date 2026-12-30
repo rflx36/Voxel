@@ -17,6 +17,10 @@ import {
 import { checkerUV } from './checker.js'
 
 export const BLOCK = 16
+// Blocks are editing units. A meter spans two full blocks.
+export const BITS_PER_STUD = 8
+export const STUDS_PER_METER = 4
+export const BITS_PER_METER = BITS_PER_STUD * STUDS_PER_METER
 // Balanced digits keep signed coordinates exact even for sparse, disconnected shapes.
 const CELL = 65536,
   stride = [1, CELL, CELL * CELL]

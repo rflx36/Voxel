@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Terminal, X, Play, Clipboard, Check } from 'lucide-react'
+import { BITS_PER_STUD, BLOCK } from './mesh.js'
 import { describe, execute, example } from './commands.js'
 
 import casterExample from '../examples/caster.json'
@@ -92,8 +93,8 @@ export function CommandPanel({ s }) {
           </button>
         </div>
         <p>
-          Active group <b>{s.current.name}</b> · Local XYZ · Y up · 16 bits per
-          block
+          Active group <b>{s.current.name}</b> · Local XYZ · Y up ·{' '}
+          {BITS_PER_STUD} bits per stud · {BLOCK} bits per block
         </p>
         <textarea
           autoFocus

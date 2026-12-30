@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { BLOCK } from './mesh.js'
+import { BLOCK, BITS_PER_METER, STUDS_PER_METER } from './mesh.js'
+export { BITS_PER_STUD, STUDS_PER_METER } from './mesh.js'
 
 function noise(seed) {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -56,22 +57,19 @@ function grass() {
   return floor
 }
 
-// A two-meter repeat puts each dark boundary on a block edge. The
-// lighter subdivisions mark individual studs without changing the floor.
-export const STUDS_PER_METER = 4
-export const BITS_PER_STUD = BLOCK / STUDS_PER_METER
+// A repeat covers two meter tiles with one fine division per stud.
 function baseplate(width) {
   const resolution = 64,
-    block = resolution * STUDS_PER_METER,
-    n = 2 * block
+    tile = resolution * STUDS_PER_METER,
+    n = 2 * tile
   const pixels = new Uint8Array(n * n * 4)
   const edge = (v, period) => Math.min(v % period, period - (v % period))
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const x = i + 0.5,
         z = j + 0.5
-      const light = x < block === z < block
-      const major = Math.min(edge(x, block), edge(z, block))
+      const light = x < tile === z < tile
+      const major = Math.min(edge(x, tile), edge(z, tile))
       const minor = Math.min(edge(x, resolution), edge(z, resolution))
       const border = 1 - T.MathUtils.smoothstep(major, 1, 2.5)
       const line = 1 - T.MathUtils.smoothstep(minor, 0.5, 2)
@@ -89,7 +87,7 @@ function baseplate(width) {
   map.magFilter = T.LinearFilter
   map.minFilter = T.LinearMipmapLinearFilter
   map.anisotropy = 8
-  map.repeat.setScalar(width / (2 * BLOCK))
+  map.repeat.setScalar(width / (2 * BITS_PER_METER))
   // Keep the coordinates around the camera close to zero.
   map.offset.setScalar(-map.repeat.x / 2)
   map.needsUpdate = true

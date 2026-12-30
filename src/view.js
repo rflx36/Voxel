@@ -4,7 +4,7 @@ import { paintedMaterial } from './paint.js'
 import { groupGeometry } from './surface.js'
 import * as T from 'three'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
-import { BLOCK } from './mesh.js'
+import { BLOCK, BITS_PER_STUD, STUDS_PER_METER } from './mesh.js'
 import { BrushOutline } from './outline.js'
 import { CHECKER, checker, CLAY_WIRE } from './checker.js'
 import { FaceGrid } from './face-grid.js'
@@ -527,7 +527,9 @@ export class View {
         ? Math.min(2, s.size)
         : this.distance > 87.5 * BLOCK
           ? 4 * BLOCK
-          : BLOCK
+          : s.baseplate
+            ? BITS_PER_STUD
+            : BLOCK
     grid.position.set(this.target.x, 0.025, this.target.z)
     grid.scale.setScalar(u.radius.value)
     if (s.portrait) {
@@ -540,7 +542,11 @@ export class View {
     this.daylight.setBaseplate(s.baseplate)
     this.daylight.follow(cam, s.baseplate ? groundFrame(s, this.objects) : null)
     u.worldToGrid.value.copy(this.daylight.worldToGrid)
-    u.majorStep.value = s.baseplate ? 4 : 5
+    u.majorStep.value = !s.baseplate
+      ? 5
+      : u.interval.value < BITS_PER_STUD
+        ? BITS_PER_STUD / u.interval.value
+        : STUDS_PER_METER
     this.faceGrid.visible = false
     this.region.hide()
     if (
@@ -674,7 +680,7 @@ export class View {
     const hit = this.hit(e, tool)
     // The eye or the floor can block a placement while the face is still carvable.
     const surface = hit ?? (s.precision && tool === 0 ? this.hit(e, 1) : null)
-    if (surface?.face) this.faceGrid.show(surface, tool)
+    if (surface?.face) this.faceGrid.show(surface, s.baseplate)
     if (!hit || hit.manual || (!hit.newGroup && s.groups[hit.index]?.locked))
       return
     const { position, rotation, w } = hit

@@ -28,6 +28,24 @@ function parse(buffer) {
   assert.equal(bytes.readUInt32LE(8), bytes.length)
   return JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)))
 }
+test('GLB uses a quarter meter per stud and half a meter per block in both modes', async () => {
+  for (const [bits, meters] of [
+    [8, 0.25],
+    [16, 0.5],
+  ]) {
+    const g = group(
+      'Scale',
+      brush(new Map(), [0, 0, 0], bits, 0xffffff, 'Place'),
+    )
+    g.position = [8, 16, 32]
+    for (const checked of [false, true]) {
+      const data = parse(await exportModel([g], undefined, checked))
+      assert.deepEqual(data.nodes[0].translation, [0.25, 0.5, 1])
+      const position = data.meshes[0].primitives[0].attributes.POSITION
+      assert.deepEqual(data.accessors[position].max, [meters, meters, meters])
+    }
+  }
+})
 test('GLB stores anchor at the mesh origin, rotation and vertex colors', async () => {
   const g = anchor(blank().groups[0], [1, 3, 2])
   g.rotation = [30, 45, 16]
@@ -37,11 +55,11 @@ test('GLB stores anchor at the mesh origin, rotation and vertex colors', async (
   )
   assert.equal(data.meshes.length, 1)
   assert.equal(data.nodes[0].name, g.name)
-  assert.deepEqual(data.nodes[0].translation, [1 / 16, 3 / 16, 2 / 16])
+  assert.deepEqual(data.nodes[0].translation, [1 / 32, 3 / 32, 2 / 32])
   assert.deepEqual(data.nodes[0].rotation, quat(g).toArray())
   const { POSITION, COLOR_0 } = data.meshes[0].primitives[0].attributes
   assert.equal(data.accessors[COLOR_0].count, 36)
-  assert.deepEqual(data.accessors[POSITION].min, [-1 / 16, -3 / 16, -2 / 16])
+  assert.deepEqual(data.accessors[POSITION].min, [-1 / 32, -3 / 32, -2 / 32])
   assert.deepEqual(mesh.boundingBox.min.toArray(), [0, 0, 0])
 })
 test('GLB preserves cut openings and exports painted colors from a merged clay preview', async () => {
@@ -109,7 +127,7 @@ test('stacked slope GLB contains exactly eight triangles and no wire overlay', a
   const attrs = data.meshes[0].primitives[0].attributes
   assert.equal(data.meshes[0].primitives.length, 1)
   assert.equal(data.accessors[attrs.POSITION].count, 24)
-  assert.deepEqual(data.accessors[attrs.POSITION].max, [1, 2, 1])
+  assert.deepEqual(data.accessors[attrs.POSITION].max, [0.5, 1, 0.5])
 })
 test('reject invalid files and unsupported grid coordinates', () => {
   const json = JSON.parse(save(blank()))

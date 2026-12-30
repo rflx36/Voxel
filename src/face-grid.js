@@ -10,7 +10,7 @@ import {
   Matrix4,
 } from 'three'
 import { boundaryPlanes, containsPoint } from './ramp.js'
-import { BLOCK, bitAt, cutAt } from './mesh.js'
+import { BLOCK, BITS_PER_STUD, bitAt, cutAt } from './mesh.js'
 
 // Keep one block of context around the targeted block, even on an endless floor.
 const span = 3 * BLOCK
@@ -85,6 +85,7 @@ export class FaceGrid extends Mesh {
       uniforms: {
         mask: { value: texture },
         widthBits: { value: span },
+        majorStep: { value: 4 },
         center: { value: new Vector2() },
         halfSize: { value: 1 },
       },
@@ -97,7 +98,7 @@ export class FaceGrid extends Mesh {
       fragmentShader: `
         varying vec2 coords;
         uniform sampler2D mask;
-        uniform float widthBits, halfSize;
+        uniform float widthBits, halfSize, majorStep;
         uniform vec2 center;
         float line(vec2 p, vec2 pixel, float stepSize) {
           vec2 d = abs(fract(p/stepSize + .5) - .5) * stepSize / pixel;
@@ -109,7 +110,7 @@ export class FaceGrid extends Mesh {
           vec2 p = coords * widthBits;
           vec2 pixel = max(fwidth(p), vec2(.00001));
           float fine = line(p, pixel, 1.);
-          float major = line(p, pixel, 4.);
+          float major = line(p, pixel, majorStep);
           float fade = 1. - smoothstep(halfSize + 5., halfSize + 11., max(abs(p.x-center.x), abs(p.y-center.y)));
           if(texture2D(mask, coords).r < .5) discard;
           vec3 ink = mix(vec3(.07,.10,.16),vec3(.91,.97,1.),major);
@@ -123,7 +124,7 @@ export class FaceGrid extends Mesh {
     this.renderOrder = 10
   }
 
-  show({ face, base, w, cylinder }) {
+  show({ face, base, w, cylinder }, baseplate = false) {
     const { axis, sign, plane, cell, bits, frame } = face
     const u = (axis + 1) % 3,
       v = (axis + 2) % 3
@@ -132,6 +133,7 @@ export class FaceGrid extends Mesh {
       y = origin(v)
     const start = cell[u] - x + span * (cell[v] - y)
     const uniforms = this.material.uniforms
+    uniforms.majorStep.value = baseplate && !bits ? BITS_PER_STUD : 4
     const texture = uniforms.mask.value
     const mask = texture.image.data
     const prev = this.cache

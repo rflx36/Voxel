@@ -35,12 +35,17 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { fillShapes } from './fill.js'
-import { BITS_PER_STUD, STUDS_PER_METER } from './daylight.js'
 import { orientations } from './ramp.js'
 import { CHECKER, modeNames as modes } from './checker.js'
 import { Studio, tools, colorHex } from './studio.js'
 import { View } from './view.js'
-import { bitCount, BLOCK } from './mesh.js'
+import {
+  bitCount,
+  BLOCK,
+  BITS_PER_STUD,
+  STUDS_PER_METER,
+  BITS_PER_METER,
+} from './mesh.js'
 import { Cube, Sprite } from './icons.jsx'
 import { GroupLock, ComponentModes, EditPanel } from './mesh-ui.jsx'
 import { CylinderControls } from './cylinder-ui.jsx'
@@ -462,7 +467,7 @@ function Compass() {
           tip={
             s.baseplate
               ? 'Switch to grass'
-              : 'Switch to checker baseplate (4 studs = 1 m)'
+              : `Switch to checker baseplate (${STUDS_PER_METER} studs = 1 m)`
           }
           aria-pressed={s.baseplate}
           onClick={() => s.toggleGround()}
@@ -486,9 +491,9 @@ function Compass() {
       {s.baseplate && (
         <span
           className="plateScale panel"
-          title={BITS_PER_STUD + ' bits per stud'}
+          title={BITS_PER_METER + ' bits per meter'}
         >
-          {STUDS_PER_METER} studs = 1 m
+          {BITS_PER_STUD} px = 1 stud · {STUDS_PER_METER} studs = 1 m
         </span>
       )}
     </section>
@@ -950,13 +955,14 @@ function Help() {
         </p>
         <p>
           Switch between grass and the checker baseplate near the top-right
-          compass. Each large tile spans 1 meter. The 4 × 4 grid inside marks
-          individual studs of 4 bits each. Each block holds 16 × 16 × 16 bits. Q
-          halves brush size and movement speed. E doubles both. With Place or
-          Carve in flight, left-click to build on the ground or a voxel face.
-          Right-click to destroy. If the browser can’t capture the mouse, move
-          to the viewport edge to keep turning. Move inward to stop. Tab
-          releases the cursor for menus and orbiting.
+          compass. Each large tile spans 1 meter ({BITS_PER_METER} bits). Its 4
+          × 4 grid marks studs of {BITS_PER_STUD} bits each. A 16-bit block
+          spans 2 studs. GLB files use this scale on either ground. Q halves
+          brush size and movement speed. E doubles both. With Place or Carve in
+          flight, left-click to build on the ground or a voxel face. Right-click
+          to destroy. If the browser can’t capture the mouse, move to the
+          viewport edge to keep turning. Move inward to stop. Tab releases the
+          cursor for menus and orbiting.
         </p>
         <p>
           In free cursor mode, choose Vertex, Edge or Face. Shift-click adds to

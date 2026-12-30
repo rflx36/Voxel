@@ -39,6 +39,9 @@ test('real MCP client lists the tools, checks a batch and edits only the configu
     casterExample,
   } = await call('voxel_help')
   const before = await call('voxel_inspect')
+  assert.equal(before.bitsPerBlock, 16)
+  assert.equal(before.bitsPerStud, 8)
+  assert.equal(before.bitsPerMeter, 32)
   const check = await call('voxel_run', { commands, dryRun: true })
   assert.equal(check.revision, before.revision)
   assert.equal(check.groups[1].bits, 5880)

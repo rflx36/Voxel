@@ -100,7 +100,6 @@ test('nested nonuniform and mirrored scales preserve world vertices and facing',
 test('append groups multiple roots together, preserves source and supports undo and voxel additions', async (t) => {
   const s = editor(t)
   const original = s.doc
-  s.autoVoxelize = false
   const groups = [
     group('Assembly'),
     { ...blank().groups[0], parent: 0 },
@@ -132,11 +131,22 @@ test('append groups multiple roots together, preserves source and supports undo 
   assert.ok(groupGeometry(s.current).attributes.position.count > 36)
 })
 
-test('default import and drop produce editable bits, with undo for a whole import or later conversion', async (t) => {
+test('opt-in import and drop produce editable bits, with undo for a whole import or later conversion', async (t) => {
   const s = editor(t)
   const original = s.doc
   const file = new File([await exportModel(blank().groups)], 'Block.glb')
-  await s.open(file, true)
+  s.requestOpen(file, true)
+  assert.equal(s.doc, original)
+  assert.equal(s.history.length, 0)
+  assert.equal(s.pendingImport.file, file)
+  const progress = []
+  s.ui = () => {
+    if (s.progress?.fraction != null) progress.push(s.progress.fraction)
+  }
+  await s.acceptImport(true)
+  assert.equal(progress[0], 0)
+  assert.equal(progress.at(-1), 1)
+  assert.ok(progress.every((n, i) => !i || n >= progress[i - 1]))
   assert.equal(s.history.length, 1)
   assert.equal(s.groups[0], original.groups[0])
   assert.equal(s.size, 1)
@@ -151,24 +161,49 @@ test('default import and drop produce editable bits, with undo for a whole impor
   s.undo()
   s.undo()
   assert.equal(s.doc, original)
-  s.autoVoxelize = false
-  await s.open(file)
+  s.requestOpen(file)
+  await s.acceptImport(false)
   const mesh = s.current
   assert.ok(mesh.surface)
-  s.convertMeshes(s.active)
+  await s.convertMeshes(s.active)
   assert.equal(bitCount(s.current.bits), 4096)
   s.undo()
   assert.equal(s.current, mesh)
 })
-test('oversized models stay available as triangles when automatic conversion exceeds limits', async (t) => {
+test('cancel before loading or during conversion leaves the current project and history untouched', async (t) => {
+  const s = editor(t),
+    original = s.doc
+  const file = new File([await exportModel(original.groups)], 'Block.glb')
+  s.requestOpen(file)
+  s.cancelImport()
+  assert.equal(s.pendingImport, null)
+  assert.equal(s.doc, original)
+  s.requestOpen(file, true)
+  s.ui = () => {
+    if (s.progress?.fraction === 0 && !s.loading.signal.aborted)
+      s.cancelImport()
+  }
+  await s.acceptImport(true)
+  assert.equal(s.doc, original)
+  assert.equal(s.history.length, 0)
+  assert.equal(s.loading, null)
+  assert.equal(s.progress, null)
+  assert.match(s.message, /canceled/)
+  await s.open(file)
+  const mesh = s.doc
+  await s.convertMeshes()
+  assert.equal(s.doc, mesh)
+  assert.equal(s.history.length, 1)
+})
+test('oversized models stay available as triangles when conversion exceeds limits', async (t) => {
   const s = editor(t)
   const scene = new Scene()
   scene.add(new Mesh(new BoxGeometry(10, 10, 10), new MeshStandardMaterial()))
-  await s.open(new File([await glb(scene)], 'Large.glb'))
+  await s.open(new File([await glb(scene)], 'Large.glb'), false, true)
   assert.match(s.message, /Kept GLB as mesh/)
   assert.equal(s.current.surface.faces.length, 12)
   const doc = s.doc
-  s.convertMeshes()
+  await s.convertMeshes()
   assert.equal(s.doc, doc)
   assert.equal(s.history.length, 1)
 })

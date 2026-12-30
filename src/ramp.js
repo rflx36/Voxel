@@ -42,7 +42,64 @@ export function rotateWedge(id, around = 1) {
   )
 }
 
+// A clipped bit stores outward unit normals and plane offsets relative to
+// its own origin. Translating a selection only changes the three coordinates.
+export const isClip = (r) =>
+  Array.isArray(r) && r.length === 5 && r[3] === 'clip'
+export function validClip(r) {
+  return (
+    isClip(r) &&
+    r.slice(0, 3).every(Number.isSafeInteger) &&
+    Array.isArray(r[4]) &&
+    r[4].length > 0 &&
+    r[4].length <= 32 &&
+    r[4].every(
+      (q) =>
+        Array.isArray(q) &&
+        q.length === 4 &&
+        q.every(Number.isFinite) &&
+        Math.abs(Math.hypot(q[0], q[1], q[2]) - 1) < 1e-6 &&
+        Math.abs(q[3]) < 2,
+    )
+  )
+}
+function clipPlanes(r) {
+  return r[4].map(([x, y, z, d]) => {
+    const normal = [x, y, z]
+    const projection = normal
+      .map(Math.abs)
+      .indexOf(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)))
+    const u = (projection + 1) % 3,
+      v = (projection + 2) % 3
+    const drive = Math.abs(normal[u]) >= Math.abs(normal[v]) ? u : v
+    const offset = d + x * r[0] + y * r[1] + z * r[2]
+    return {
+      normal,
+      length: 1,
+      projection,
+      u,
+      v,
+      drive,
+      intercept: offset / normal[projection],
+      shear: -normal[drive] / normal[projection],
+      crossShear: -normal[3 - projection - drive] / normal[projection],
+      distance: (a, b, c) => offset - a * x - b * y - c * z,
+      low: Math.min(0, x) + Math.min(0, y) + Math.min(0, z),
+      high: Math.max(0, x) + Math.max(0, y) + Math.max(0, z),
+      density: 4,
+    }
+  })
+}
+export function heightAt(plane, x, y) {
+  const { drive, u, intercept, shear, crossShear = 0 } = plane
+  return (
+    intercept +
+    (drive === u ? shear * x + crossShear * y : shear * y + crossShear * x)
+  )
+}
+
 export function dimensions(r) {
+  if (isClip(r)) return [1, 1, 1]
   if (isCylinder(r)) return cylinderSize(r)
   const size = [r[3], r[3], r[3]]
   const { axis, run } = orientations[r[5]]
@@ -58,8 +115,8 @@ export function dimensions(r) {
 const planes = new WeakMap()
 export function rampPlanes(r) {
   if (planes.has(r)) return planes.get(r)
-  if (isCylinder(r)) {
-    const result = cylinderPlanes(r)
+  if (isCylinder(r) || isClip(r)) {
+    const result = isClip(r) ? clipPlanes(r) : cylinderPlanes(r)
     planes.set(r, result)
     return result
   }

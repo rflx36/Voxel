@@ -1,6 +1,6 @@
 import { bitAt, bitCount, cutAt, geometry } from './mesh.js'
 import { brush } from './project.js'
-import { dimensions, rampPlanes, rotateWedge } from './ramp.js'
+import { dimensions, rampPlanes, rotateWedge, isClip } from './ramp.js'
 import { BORE, isCylinder } from './cylinder.js'
 
 // A partial bit is the intersection of its unit box and its cut planes.
@@ -69,6 +69,16 @@ export function rotateCell(copy, size, axis) {
     const next = r.slice()
     next[a] = size - r[b] - dimensions(r)[b]
     next[b] = r[a]
+    if (isClip(r)) {
+      next[4] = r[4].map((q) => {
+        const plane = q.slice()
+        plane[a] = -q[b]
+        plane[b] = q[a]
+        plane[3] -= q[b]
+        return plane
+      })
+      return next
+    }
     if (!isCylinder(r)) {
       next[5] = rotateWedge(r[5], axis)
       return next

@@ -6,11 +6,13 @@ Open **Voxel.html** in a desktop browser with WebGL 2. The app, editor icons, In
 
 Choose **Project → Open project** to open a GLB on its own. Choose **Project → Import GLB** or drop a GLB onto the viewport to add it to the current scene. Imports run locally. Ctrl Z undoes the whole operation.
 
-**GLB import → Voxels** is the default for opening, importing and dropping files. It converts the visible geometry of each mesh into editable 1-bit cells at 32 bits per meter. The group hierarchy, pivots and transforms stay in place. Use **2** to carve, **3** to paint, or Marquee to move a region. Save a **.voxel** file to keep your edits.
+Every GLB prompts you to choose **Keep mesh** or **Convert to voxels**. Keep mesh preserves the original triangles for component editing. Conversion slices the triangles at 1-bit intervals in each group's 3D grid and places each occupied bit separately at 32 bits per meter. The scene hierarchy and world pivots stay in place. The progress display shows the current group, processing stage and percentage. Cancel leaves your project unchanged.
 
-Conversion samples the surface color at each bit and fills closed interiors. It can recover grid-aligned slopes and common octagonal and 16-sided rims. Open surfaces can become a one-bit shell. Fine details, curves, thin gaps and different colors on opposite sides of the same bit can change. Very large or tiny models that cannot be converted safely open as meshes with a notice.
+Boundary bits retain the planes of the clipped surfaces, including angled edges and holes. Neighboring surfaces merge for rendering and export. Use **2** to carve, **3** to paint, middle-click to copy a bit or Marquee to move a region. Save as **.voxel** to keep the editable pieces. Use an updated copy of Voxel Studio to reopen projects with clipped bits.
 
-Toggle **GLB import** to **Mesh** before importing to keep the original triangles. Both modes load the default scene with face colors and embedded base-color textures up to 1024 pixels per side. Vertex colors are averaged per triangle. Rigging, animations, transparency and PBR effects are not retained. Use an uncompressed GLB 2.0 file with embedded resources, up to 64 MB, 500,000 triangles and 256 groups per project.
+Closed interiors are filled. Open surfaces can become a shell. Intersecting geometry, inconsistent face directions or multiple colors within a single bit can change the result. Conversion takes one color per bit from the largest sampled surface piece. Models that exceed conversion limits open as meshes with a notice.
+
+Both modes load the default scene with face colors and embedded base-color textures up to 1024 pixels per side. Vertex colors are averaged per triangle. Rigging, animations, transparency and PBR effects are not retained. Use an uncompressed GLB 2.0 file with embedded resources, up to 64 MB, 500,000 triangles and 256 groups per project.
 
 For a mesh already in the scene, select its group in free cursor mode and click **Voxelize** beside Face. **Project → Voxelize meshes** converts all unlocked mesh groups, including hidden ones. Conversion keeps later voxel additions and replaces any pre-edit restore point. Ctrl Z restores the previous mesh. Large models can exceed browser autosave storage, so save a file after importing.
 

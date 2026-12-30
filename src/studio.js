@@ -6,7 +6,7 @@ import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
 import { Vector3 } from 'three'
 import { CHECKER } from './checker.js'
-import { voxelize } from './voxelize.js'
+import { voxelizeAsync } from './voxelize.js'
 import { importGLB, appendGLB } from './glb-import.js'
 import { exportModel } from './export.js'
 import { shrine } from './shrine.js'
@@ -57,7 +57,9 @@ function initialGroup(doc) {
 }
 const convertedMessage = 'Voxelized · 2 to carve · 3 to paint · Ctrl Z to undo'
 export class Studio {
-  autoVoxelize = true
+  pendingImport = null
+  loading = null
+  progress = null
   focused = false
   active = 0
   collapsedGroups = new Set()
@@ -524,12 +526,63 @@ export class Studio {
     this.menu = ''
     this.refresh()
   }
-  convertMeshes(index = null) {
+  requestOpen(file, append = false) {
+    if (!file || this.loading || this.pendingImport) return
+    if (!/\.glb$/i.test(file.name)) return this.open(file, append)
+    if (this.fly) this.view.fly(false)
+    this.menu = ''
+    this.pendingImport = { file, append }
+    this.ui()
+  }
+  acceptImport(convert) {
+    if (!this.pendingImport) return
+    const { file, append } = this.pendingImport
+    this.pendingImport = null
+    return this.open(file, append, convert)
+  }
+  cancelImport() {
+    this.pendingImport = null
+    this.loading?.abort()
+    this.ui()
+  }
+  beginLoading(name) {
+    this.menu = ''
+    this.loading = new AbortController()
+    this.progress = { name, stage: 'Reading file' }
+    this.ui()
+    return this.loading.signal
+  }
+  endLoading() {
+    this.loading = null
+    this.progress = null
+    this.ui()
+  }
+  convert(doc, index, cells, signal) {
+    return voxelizeAsync(
+      doc,
+      index,
+      cells,
+      (progress) => {
+        this.progress = progress
+        this.ui()
+      },
+      signal,
+    )
+  }
+  async convertMeshes(index = null) {
+    if (this.loading || this.pendingImport) return
+    const original = this.doc
+    const signal = this.beginLoading(original.name)
     let doc
     try {
-      doc = voxelize(this.doc, index)
+      doc = await this.convert(original, index, 0, signal)
+      signal.throwIfAborted()
+      if (original !== this.doc)
+        throw Error('Project changed during conversion. Please try again.')
     } catch (error) {
-      return this.toast(error.message)
+      return this.toast(signal.aborted ? 'Conversion canceled' : error.message)
+    } finally {
+      this.endLoading()
     }
     if (!doc.groups.some((g, i) => g !== this.groups[i]))
       return this.toast('Select an unlocked mesh')
@@ -562,15 +615,12 @@ export class Studio {
   newScene(sample = false) {
     this.reset(sample ? shrine() : blank())
   }
-  async open(file, append = false) {
-    if (!file || this.loading) return
+  async open(file, append = false, convert = false) {
+    if (!file || this.loading || this.pendingImport) return
     const glb = /\.glb$/i.test(file.name)
     if (append && !glb) return this.toast('Choose a .glb model to import')
     const original = this.doc
-    this.loading = true
-    this.menu = ''
-    this.ui()
-    const convert = glb && this.autoVoxelize
+    const signal = this.beginLoading(file.name)
     let doc,
       converted = false,
       fallback
@@ -579,20 +629,24 @@ export class Studio {
         if (file.size > 64 * 1024 * 1024)
           throw Error('Choose a GLB under 64 MB.')
         let model = await importGLB(await file.arrayBuffer(), file.name)
+        signal.throwIfAborted()
         if (convert) {
           try {
             const existing = append
               ? original.groups.reduce((n, g) => n + groupCells(g), 0)
               : 0
-            model = voxelize(model, null, existing)
+            model = await this.convert(model, null, existing, signal)
             converted = true
           } catch (error) {
+            signal.throwIfAborted()
             fallback = 'Kept GLB as mesh · ' + error.message
           }
         }
         doc = append ? appendGLB(original, model) : model
       } else doc = load(await file.text())
+      signal.throwIfAborted()
     } catch (e) {
+      if (signal.aborted) return this.toast('Import canceled')
       return this.toast(
         glb
           ? 'GLB import failed · ' +
@@ -600,8 +654,7 @@ export class Studio {
           : 'Cannot open this file. Choose a valid .voxel project.',
       )
     } finally {
-      this.loading = false
-      this.ui()
+      this.endLoading()
     }
     if (original !== this.doc)
       return this.toast('Project changed while loading. Please try again.')

@@ -1,5 +1,5 @@
 import { ShapeUtils, Vector2 } from 'three'
-import { rampPlanes, boundaryPlanes } from './ramp.js'
+import { rampPlanes, boundaryPlanes, heightAt } from './ramp.js'
 
 const eps = 1e-8
 export function square(u, v) {
@@ -81,8 +81,8 @@ export function sidePatch(a, at, u, v, own, other) {
   return exposed
 }
 export function inclinePatch(r, point, plane) {
-  const { projection, drive, u, v, intercept, shear } = plane
-  const level = (q) => intercept + shear * (drive === u ? q.x : q.y)
+  const { projection, u, v } = plane
+  const level = (q) => heightAt(plane, q.x, q.y)
   const above = (q) => level(q) - point[projection]
   let patch = clip(clip(square(point[u], point[v]), above), (q) => 1 - above(q))
   const p = []
@@ -109,14 +109,15 @@ export function inclinePatches(r, point, plane) {
   const dist = (pl, q) => {
     p[u] = q.x
     p[v] = q.y
-    p[projection] = intercept + shear * p[drive]
+    p[projection] = heightAt(plane, q.x, q.y)
     return pl.distance(...p)
   }
   const coplanar = (pl) =>
     pl.projection === projection &&
     pl.drive === drive &&
     Math.abs(pl.intercept - intercept) < eps &&
-    Math.abs(pl.shear - shear) < eps
+    Math.abs(pl.shear - shear) < eps &&
+    Math.abs((pl.crossShear ?? 0) - (plane.crossShear ?? 0)) < eps
   let polys = [patch]
   if (plane.source && r.solid) {
     if (rampPlanes(r.solid).some(coplanar)) return []
@@ -152,9 +153,9 @@ function volume(cut, p) {
     for (const poly of polys) sum += ShapeUtils.area(poly)
   }
   for (const plane of boundaryPlanes(cut)) {
-    const { projection, drive, intercept, shear, normal } = plane
+    const { projection, u, v, normal } = plane
     const height =
-      (intercept + shear * p[drive] - p[projection]) *
+      (heightAt(plane, p[u], p[v]) - p[projection]) *
       Math.sign(normal[projection])
     for (const poly of inclinePatches(cut, p, plane))
       sum += ShapeUtils.area(poly) * height

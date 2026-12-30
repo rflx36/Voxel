@@ -7,6 +7,7 @@ import {
   cylinderSpec,
   orientSection,
 } from './cylinder.js'
+import { isClip } from './ramp.js'
 import { z } from 'zod'
 import { group, liveBits, groupCells, brush } from './project.js'
 import {
@@ -463,30 +464,32 @@ export function describe({ doc, active }, query = {}) {
                 tint == null ? null : '#' + tint.toString(16).padStart(6, '0'),
               ...(cut?.holes
                 ? { shape: 'carved', solid: cut.solid, subtract: cut.holes }
-                : isCylinder(cut)
-                  ? {
-                      shape: 'cylinder',
-                      origin: cut.slice(0, 3),
-                      diameterBits: cut[3],
-                      ...(cut[7]
-                        ? {
-                            hollow: true,
-                            thickness: cut[7],
-                            innerDiameterBits: cut[3] - 2 * cut[7],
-                          }
-                        : {}),
-                      lengthBits: cut[4],
-                      axis: 'xyz'[cut[5]],
-                      profile: profiles[cut[6]],
-                    }
-                  : cut
+                : isClip(cut)
+                  ? { shape: 'fragment', planes: cut[4] }
+                  : isCylinder(cut)
                     ? {
-                        shape:
-                          cut[5] >= cornerOffset ? 'corner_wedge' : 'wedge',
+                        shape: 'cylinder',
                         origin: cut.slice(0, 3),
-                        orientation: cut[5],
+                        diameterBits: cut[3],
+                        ...(cut[7]
+                          ? {
+                              hollow: true,
+                              thickness: cut[7],
+                              innerDiameterBits: cut[3] - 2 * cut[7],
+                            }
+                          : {}),
+                        lengthBits: cut[4],
+                        axis: 'xyz'[cut[5]],
+                        profile: profiles[cut[6]],
                       }
-                    : {}),
+                    : cut
+                      ? {
+                          shape:
+                            cut[5] >= cornerOffset ? 'corner_wedge' : 'wedge',
+                          origin: cut.slice(0, 3),
+                          orientation: cut[5],
+                        }
+                      : {}),
             }
           }),
         }

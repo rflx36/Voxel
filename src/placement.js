@@ -11,6 +11,7 @@ import {
 import { sectionInsets } from './cross-section.js'
 import { planSlope } from './slope-placement.js'
 import {
+  isClip,
   dimensions as rampDimensions,
   orientations,
   cornerRun,
@@ -196,7 +197,7 @@ export function surfaceHit(
         }
     if (!previous) return
     axis =
-      previous.holes || isCylinder(previous)
+      previous.holes || isClip(previous) || isCylinder(previous)
         ? selectedPlane.projection
         : orientations[previous[5]].axis
   }
@@ -225,6 +226,7 @@ export function surfaceHit(
           plane: selectedPlane?.intercept ?? plane,
           drive: selectedPlane?.drive,
           shear: selectedPlane?.shear ?? 0,
+          crossShear: selectedPlane?.crossShear ?? 0,
           start: base.slice(),
           w,
           geometry: hit.object.geometry,
@@ -246,6 +248,21 @@ export function surfaceHit(
     if (fine) base[axis] = cell.getComponent(axis) + (sign > 0 ? 1 - w : 0)
   } else if (tool === 0 || fine || shapedCarve)
     base[axis] = plane - ((tool === 0 ? sign < 0 : sign > 0) ? w : 0)
+  // A flat face can lie inside a clipped bit. Its hit cell stays the
+  // editing target even when the actual surface rounds to the next plane.
+  if (
+    !diagonal &&
+    !onGround &&
+    !manual &&
+    Math.abs(local.getComponent(axis) - plane) > epsilon &&
+    cutAt(supportBits, ...cell.toArray())
+  ) {
+    if (tool === 1 && !shapedCarve) target.plane = local.getComponent(axis)
+    if (tool === 0 || fine || shapedCarve)
+      base[axis] =
+        cell.getComponent(axis) +
+        (tool === 0 ? (sign > 0 ? 1 : -w) : sign > 0 ? 1 - w : 0)
+  }
   if (tool === 1) target.start = base.slice()
   if (tool === 0) {
     target.start[axis] = base[axis]
@@ -337,7 +354,7 @@ export function surfaceHit(
     target.start = base.slice()
   }
   if (!ramp && tool === 0 && s.slope) {
-    if (previous?.holes || isCylinder(previous)) return
+    if (previous?.holes || isClip(previous) || isCylinder(previous)) return
     if (diagonal && empty) return
     const facing = orientations[s.direction ?? 0]
     const runs = facing.corner ? [facing, cornerRun(facing)] : [facing]
@@ -416,6 +433,7 @@ export function surfaceHit(
     face.drive = drive
     face.plane = intercept
     face.shear = shear
+    face.crossShear = selectedPlane.crossShear ?? 0
     face.sign = Math.sign(n.getComponent(projection))
   }
   const origin = ramp ? ramp.slice(0, 3) : base

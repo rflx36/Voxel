@@ -35,11 +35,19 @@ function fillFace(mask, face, u, v, x, y, start) {
     p[u] = x + a
     p[v] = y + b
     if (face.shear) {
-      p[axis] = Math.floor(face.plane + face.shear * (p[face.drive] + 0.5))
+      const otherAxis = 3 - axis - face.drive
+      p[axis] = Math.floor(
+        face.plane +
+          face.shear * (p[face.drive] + 0.5) +
+          (face.crossShear ?? 0) * (p[otherAxis] + 0.5),
+      )
       const cut = cutAt(bits, ...p)
       if (!cut) continue
       const pos = p.map((v) => v + 0.5)
-      pos[axis] = face.plane + face.shear * pos[face.drive]
+      pos[axis] =
+        face.plane +
+        face.shear * pos[face.drive] +
+        (face.crossShear ?? 0) * pos[otherAxis]
       const planes = boundaryPlanes(cut)
       if (
         !planes.some(
@@ -48,6 +56,7 @@ function fillFace(mask, face, u, v, x, y, start) {
             other.drive === face.drive &&
             Math.sign(other.normal[axis]) === sign &&
             other.shear === face.shear &&
+            (other.crossShear ?? 0) === (face.crossShear ?? 0) &&
             Math.abs(other.intercept - face.plane) <= 1e-6,
         ) ||
         !containsPoint(cut, pos)
@@ -144,6 +153,7 @@ export class FaceGrid extends Mesh {
       prev.sign !== sign ||
       prev.plane !== plane ||
       prev.shear !== face.shear ||
+      prev.crossShear !== face.crossShear ||
       prev.drive !== face.drive ||
       prev.x !== x ||
       prev.y !== y ||
@@ -159,13 +169,14 @@ export class FaceGrid extends Mesh {
         x,
         y,
         shear: face.shear,
+        crossShear: face.crossShear,
         drive: face.drive,
       }
     }
     const tangent = (a) =>
       a === face.drive && face.shear
         ? direction(a).setComponent(axis, face.shear)
-        : direction(a)
+        : direction(a).setComponent(axis, face.crossShear ?? 0)
     const local = new Matrix4().makeBasis(
       tangent(u),
       tangent(v),
@@ -175,7 +186,9 @@ export class FaceGrid extends Mesh {
       new Vector3()
         .setComponent(
           axis,
-          plane + (face.shear ?? 0) * ((u === face.drive ? x : y) + span / 2),
+          plane +
+            (face.shear ?? 0) * ((u === face.drive ? x : y) + span / 2) +
+            (face.crossShear ?? 0) * ((u === face.drive ? y : x) + span / 2),
         )
         .setComponent(u, x + span / 2)
         .setComponent(v, y + span / 2),

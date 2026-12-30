@@ -1,7 +1,5 @@
-import { profilePoints, validCylinder } from './cylinder.js'
 import { bitAt, bitId, EMPTY, key, subIndex } from './mesh.js'
 import { sampleTile } from './paint.js'
-import { coverage, dimensions, orientations, rampPlanes } from './ramp.js'
 import { groupCells } from './project.js'
 
 const epsilon = 1e-5
@@ -31,152 +29,140 @@ function pack(bits, x, y, z, color, cut) {
   if (cut) (bits.cuts ??= new Map()).set(bitId(x, y, z), cut)
 }
 
-// Keep an exact ramp when a triangle describes an integer-grid incline.
-function incline(tri, normal) {
-  const axes = [0, 1, 2].filter((i) => Math.abs(normal[i]) > epsilon)
-  if (axes.length !== 2) return
-  const [axis, run] = axes
+// Split a polygon across a grid plane. Both halves use the very same
+// intersection vertices so independently movable pieces meet without a seam.
+function split(poly, distance) {
   const low = [],
-    size = []
-  for (let i = 0; i < 3; i++) {
-    const values = tri.map((p) => p[i])
-    const min = Math.min(...values),
-      max = Math.max(...values)
-    low.push(Math.floor(min + epsilon))
-    size.push(Math.ceil(max - epsilon) - low[i])
+    high = []
+  let a = poly.at(-1),
+    s = distance(a)
+  for (const b of poly) {
+    const t = distance(b)
+    if ((s > 1e-9 && t < -1e-9) || (s < -1e-9 && t > 1e-9)) {
+      const k = s / (s - t)
+      const p = a.map((n, i) => n + (b[i] - n) * k)
+      low.push(p)
+      high.push(p)
+    }
+    if (t <= 1e-9) low.push(b)
+    if (t >= -1e-9) high.push(b)
+    a = b
+    s = t
   }
-  if (
-    size.some((s) => s < 1 || s > 1024) ||
-    size[0] * size[1] * size[2] > 16000000
-  )
-    return
-  const dir = orientations.findIndex(
-    (o) =>
-      o.axis === axis &&
-      o.run === run &&
-      o.sign === Math.sign(normal[axis]) &&
-      o.way === Math.sign(normal[run]),
-  )
-  const stamp = [...low, 1, size[axis], dir, size[run], size[3 - axis - run]]
-  const [plane] = rampPlanes(stamp)
-  if (tri.every((p) => Math.abs(plane.distance(...p)) < epsilon * plane.length))
-    return stamp
+  return [low, high]
 }
 
-// Match repeated side panels of exported octagons and 16-sided rims. The
-// projected edge fixes scale and center. Require a ring of matching panels
-// before restoring curved cuts, so a single bevel remains a plain slope.
-const profiles = [2, 3].map((profile) => [profile, profilePoints(1, profile)])
-function collectRound(rings, tri, normal, color) {
-  const axis = normal.findIndex((n) => Math.abs(n) < epsilon)
-  if (axis < 0) return
+// Bisect at integer coordinates instead of testing the triangle's whole
+// bounding volume. A diagonal strip only visits cells that it touches.
+function* pieces(tri) {
+  const stack = [tri]
+  while (stack.length) {
+    const poly = stack.pop()
+    const p = []
+    for (let axis = 0; axis < 3; axis++) {
+      let min = Infinity,
+        max = -Infinity
+      for (const q of poly) {
+        min = Math.min(min, q[axis])
+        max = Math.max(max, q[axis])
+      }
+      const lo = Math.floor(min + 1e-8),
+        hi = Math.ceil(max - 1e-8)
+      if (hi - lo > 1) {
+        const at = Math.floor((lo + hi) / 2)
+        for (const side of split(poly, (q) => q[axis] - at))
+          if (side.length >= 3) stack.push(side)
+        break
+      }
+      p.push(lo)
+    }
+    if (p.length === 3) yield { poly, p }
+  }
+}
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const reverse = (q) => q.map((x) => -x)
+const distance = (q, p) => dot(q, p) - q[3]
+const stamp = (p, planes) => [...p, 'clip', planes]
+
+// A convex bit is the intersection of its local face planes. At an inside
+// corner, remove the convex void instead. For mixed corners, partition only
+// that one cell into solid and empty regions along its actual triangle planes.
+function fragment(p, faces) {
+  const planes = []
+  for (const { q } of faces) {
+    if (!planes.some((r) => r.every((n, i) => Math.abs(n - q[i]) < 1e-7)))
+      planes.push(q)
+    if (planes.length > 32)
+      throw Error('Too many surface layers within one bit. Try a larger model.')
+  }
+  if (
+    planes.length === 1 ||
+    planes.every((q) =>
+      faces.every((f) => f.poly.every((x) => distance(q, x) < 1e-7)),
+    )
+  )
+    return stamp(p, planes)
+  if (
+    planes.every((q) =>
+      faces.every((f) => f.poly.every((x) => distance(q, x) > -1e-7)),
+    )
+  )
+    return { solid: null, holes: [stamp(p, planes.map(reverse))] }
+  const holes = []
+  function partition(polys, path) {
+    const q = polys[0].q
+    const inside = [],
+      outside = []
+    for (const face of polys) {
+      if (face.poly.every((v) => Math.abs(distance(q, v)) < 1e-7)) continue
+      const [a, b] = split(face.poly, (v) => distance(q, v))
+      if (a.length >= 3) inside.push({ q: face.q, poly: a })
+      if (b.length >= 3) outside.push({ q: face.q, poly: b })
+    }
+    if (path.length >= 32 || holes.length > 32)
+      throw Error('Too many cuts inside one bit.')
+    if (inside.length) partition(inside, [...path, q])
+    const front = [...path, reverse(q)]
+    if (outside.length) partition(outside, front)
+    else holes.push(stamp(p, front))
+  }
+  partition(faces, [])
+  return { solid: null, holes }
+}
+
+// Sample texture coordinates at the clipped polygon's centroid. Even a
+// sliver that misses all three center rays gets a color and its own bit.
+function paintFragment(poly, tri, normal, paint, color, axis) {
   const u = (axis + 1) % 3,
     v = (axis + 2) % 3
-  if (Math.abs(normal[u]) < epsilon || Math.abs(normal[v]) < epsilon) return
-  const z = tri.map((p) => p[axis]),
-    low = Math.min(...z),
-    length = Math.max(...z) - low
-  if (
-    !Number.isInteger(low) ||
-    !Number.isInteger(length) ||
-    length < 1 ||
-    length > 1024
-  )
-    return
-  const a = tri[0],
-    b = tri.find((p) => Math.abs(p[u] - a[u]) > epsilon)
-  if (!b) return
-  for (const [profile, points] of profiles)
-    for (let i = 0; i < points.length; i++) {
-      const [x, y] = points[i],
-        [s, t] = points[(i + 1) % points.length]
-      if (Math.abs(s - x) < epsilon || Math.abs(t - y) < epsilon) continue
-      const width = Math.round((b[u] - a[u]) / (s - x))
-      if (
-        width < 2 ||
-        width > 384 ||
-        Math.abs((t - y) * width - (b[v] - a[v])) > epsilon ||
-        Math.abs((s - x) * width - (b[u] - a[u])) > epsilon
-      )
-        continue
-      const start = []
-      start[axis] = low
-      start[u] = Math.round(a[u] - width * x)
-      start[v] = Math.round(a[v] - width * y)
-      if (
-        Math.abs(start[u] + width * x - a[u]) > epsilon ||
-        Math.abs(start[v] + width * y - a[v]) > epsilon
-      )
-        continue
-      const stamp = [...start, width, length, axis, profile]
-      if (!validCylinder(stamp)) continue
-      const hole = normal[u] * (t - y) < 0
-      const key = stamp.join() + hole
-      if (!rings.has(key)) rings.set(key, { stamp, hole, edges: new Map() })
-      rings.get(key).edges.set(i, { a, b, color })
-    }
-}
-
-function restoreRounds(rings, lo, dims, stride, votes, colors, cuts, budget) {
-  for (const { stamp, hole, edges } of rings.values()) {
-    if (edges.size < (stamp[6] === 3 ? 9 : 6)) continue
-    const axis = stamp[5],
-      u = (axis + 1) % 3,
-      v = (axis + 2) % 3
-    if (
-      dimensions(stamp).some(
-        (n, i) => stamp[i] < lo[i] || stamp[i] + n > lo[i] + dims[i],
-      )
+  let area = 0,
+    x = 0,
+    y = 0
+  const o = poly[0]
+  for (let j = 2; j < poly.length; j++) {
+    const a = poly[j - 1],
+      b = poly[j]
+    const w = Math.abs(
+      (a[u] - o[u]) * (b[v] - o[v]) - (b[u] - o[u]) * (a[v] - o[v]),
     )
-      continue
-    const inner = { solid: null, holes: [stamp] }
-    for (const { a, b, color } of edges.values()) {
-      const p = []
-      for (
-        let x = Math.floor(Math.min(a[u], b[u]));
-        x < Math.max(a[u], b[u]);
-        x++
-      ) {
-        p[u] = x
-        for (
-          let y = Math.floor(Math.min(a[v], b[v]));
-          y < Math.max(a[v], b[v]);
-          y++
-        ) {
-          p[v] = y
-          p[axis] = stamp[axis]
-          if (coverage(stamp, ...p) !== 1) continue
-          if ((budget.visits += stamp[4]) > 72000000) throw Error(tooLarge)
-          for (let j = 0; j < stamp[4]; j++) {
-            const id =
-              (x - lo[u]) * stride[u] +
-              (y - lo[v]) * stride[v] +
-              (stamp[axis] + j - lo[axis]) * stride[axis]
-            if (!votes[id]) colors[id] = color
-            votes[id] |= 8
-            const previous = cuts.get(id)
-            if (hole)
-              cuts.set(
-                id,
-                previous?.length === 7
-                  ? { solid: previous, holes: [stamp] }
-                  : inner,
-              )
-            else
-              cuts.set(
-                id,
-                previous?.holes
-                  ? { solid: stamp, holes: previous.holes }
-                  : stamp,
-              )
-          }
-        }
-      }
-    }
+    area += w
+    x += w * (a[u] + b[u] + o[u])
+    y += w * (a[v] + b[v] + o[v])
   }
+  if (area < 1e-10) return
+  if (paint) {
+    const [a, b, c] = tri
+    const dx = x / (3 * area) - a[u],
+      dy = y / (3 * area) - a[v]
+    const t = (dx * (c[v] - a[v]) - dy * (c[u] - a[u])) / normal[axis]
+    const s = ((b[u] - a[u]) * dy - (b[v] - a[v]) * dx) / normal[axis]
+    color = sampleTile(paint, 1 - t - s, t, s)
+  }
+  return { area, color }
 }
 
-function voxelizeGroup(g, budget) {
+function* voxelizeGroup(g, budget) {
   const { surface, build, ...next } = g
   const bits = (next.bits = new Map())
   if (build) {
@@ -207,31 +193,66 @@ function voxelizeGroup(g, budget) {
   const votes = new Uint8Array(volume)
   const colors = new Uint32Array(volume)
   const distance = new Float32Array(volume).fill(Infinity)
-  const cuts = new Map()
   if (surface.faces.length > 500000) throw Error(tooLarge)
-  const rings = new Map()
-  const triangles = surface.faces.map((face) => {
-    const tri = [points[face[0]], points[face[1]], points[face[2]]]
+  const fragments = new Map()
+  const triangles = []
+  let processed = 0
+  for (const face of surface.faces) {
+    if (processed++ % 128 === 0)
+      yield (0.55 * (processed - 1)) / surface.faces.length
+    const tri = face.slice(0, 3).map((i) => points[i])
     const [a, b, c] = tri
     const normal = [0, 1, 2].map((i) => {
       const u = (i + 1) % 3,
         v = (i + 2) % 3
       return (b[u] - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (b[v] - a[v])
     })
+    const length = Math.hypot(...normal)
+    if (length < 1e-10) continue
+    const axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)))
     const paint =
       face.length === 17 ? [surface.tiles[face[10]], ...face.slice(11)] : null
-    collectRound(rings, tri, normal, face[3])
-    return { tri, normal, paint, color: face[3], stamp: incline(tri, normal) }
-  })
-
-  // Rasterize the triangles into three sets of parallel rays. Each ray
-  // samples the actual paint UV at the intersection, not a triangle average.
+    const color = face[3]
+    triangles.push({ tri, normal, paint, color })
+    const n = normal.map((v) => v / length)
+    const flat =
+      Number.isInteger(a[axis]) && a[axis] === b[axis] && b[axis] === c[axis]
+    for (const { poly, p } of pieces(tri)) {
+      if (++budget.pieces > 3000000) throw Error(tooLarge)
+      if (budget.pieces % 2048 === 0)
+        yield (0.55 * (processed - 1)) / surface.faces.length
+      const sample = paintFragment(poly, tri, normal, paint, color, axis)
+      if (!sample) continue
+      // Grid-aligned panels belong to the bit on the solid side only.
+      if (flat && normal[axis] > 0 && hi[axis] !== lo[axis]) p[axis]--
+      if (p.some((v, i) => v < lo[i] || v >= lo[i] + dims[i])) continue
+      const id =
+        p[0] - lo[0] + (p[1] - lo[1]) * stride[1] + (p[2] - lo[2]) * stride[2]
+      if (!flat) {
+        const local = poly.map((q) => q.map((v, i) => v - p[i]))
+        const q = [...n, dot(n, local[0])]
+        if (!fragments.has(id)) fragments.set(id, [])
+        const list = fragments.get(id)
+        if (list.length >= 256 || ++budget.fragments > 400000)
+          throw Error(tooLarge)
+        list.push({ q, poly: local })
+      }
+      votes[id] |= 8
+      if (-sample.area < distance[id]) {
+        distance[id] = -sample.area
+        colors[id] = sample.color
+      }
+    }
+  }
+  // Only use winding to find enclosed interior bits and their nearest paint.
+  // Surface occupancy and cuts were determined by 3D intersection above.
   for (let axis = 0; axis < 3; axis++) {
+    yield 0.55 + axis * 0.1
     const u = (axis + 1) % 3,
       v = (axis + 2) % 3
     const rays = new Map()
     let hits = 0
-    for (const { tri, normal, paint, color, stamp } of triangles) {
+    for (const { tri, normal, paint, color } of triangles) {
       const det = normal[axis]
       if (Math.abs(det) < 1e-10) continue
       const [a, b, c] = tri
@@ -244,6 +265,7 @@ function voxelizeGroup(g, budget) {
       for (let y = y0; y < y1; y++)
         for (let x = x0; x < x1; x++) {
           // A tiny consistent offset resolves rays through shared diagonals.
+          if ((++budget.work & 32767) === 0) yield 0.55 + axis * 0.1
           const dx = x + 0.50000013 - a[u],
             dy = y + 0.50000031 - a[v]
           const t = (dx * (c[v] - a[v]) - dy * (c[u] - a[u])) / det
@@ -261,22 +283,10 @@ function voxelizeGroup(g, budget) {
             sign: Math.sign(det),
             color: paint ? sampleTile(paint, 1 - t - s, t, s) : color,
           })
-          if (stamp) {
-            const p = []
-            p[u] = x
-            p[v] = y
-            p[axis] = Math.floor(depth)
-            if (
-              dimensions(stamp).every(
-                (size, i) => p[i] >= stamp[i] && p[i] < stamp[i] + size,
-              ) &&
-              coverage(stamp, ...p) === 1
-            )
-              cuts.set(id + (p[axis] - lo[axis]) * stride[axis], stamp)
-          }
         }
     }
     for (const [id, ray] of rays) {
+      if ((++budget.work & 8191) === 0) yield 0.6 + axis * 0.1
       ray.sort((a, b) => a.depth - b.depth)
       const put = (z, hit, flag) => {
         const index = id + (z - lo[axis]) * stride[axis]
@@ -292,51 +302,119 @@ function voxelizeGroup(g, budget) {
         const a = ray[i],
           b = ray[i + 1]
         winding += a.sign
-        // A lone surface still needs a one-bit skin, even on an open mesh.
-        const skin =
-          hi[axis] === lo[axis]
-            ? lo[axis]
-            : Math.floor(a.depth - a.sign * epsilon)
-        if (skin >= lo[axis] && skin < lo[axis] + dims[axis]) put(skin, a, 8)
         if (!b || !winding) continue
         const start = Math.ceil(a.depth - 0.5),
           end = Math.ceil(b.depth - 0.5)
         if ((budget.visits += end - start) > 72000000) throw Error(tooLarge)
+        if ((budget.visits & 32767) < end - start) yield 0.6 + axis * 0.1
         for (let z = start; z < end; z++)
           put(z, z + 0.5 - a.depth < b.depth - z - 0.5 ? a : b, 1 << axis)
       }
     }
   }
-  restoreRounds(rings, lo, dims, stride, votes, colors, cuts, budget)
   // Interior cells need two independent rays. Isolated open triangles
   // contribute a skin but cannot flood an entire column.
   for (let i = 0; i < volume; i++) {
+    if (i % 32768 === 0) yield 0.85 + (0.14 * i) / volume
     const mask = votes[i]
     if (!mask || (!(mask & 8) && !(mask & (mask - 1)))) continue
     const x = lo[0] + (i % dims[0]),
       y = lo[1] + (Math.floor(i / dims[0]) % dims[1]),
       z = lo[2] + Math.floor(i / stride[2])
     if (build && bitAt(build, x, y, z) != null) continue
-    pack(bits, x, y, z, colors[i], cuts.get(i))
+    const faces = fragments.get(i)
+    pack(
+      bits,
+      x,
+      y,
+      z,
+      colors[i],
+      faces ? fragment([x, y, z], faces) : undefined,
+    )
+    if ((++budget.work & 4095) === 0) yield 0.85 + (0.14 * i) / volume
     if (bits.size + budget.cells > 2000000) throw Error('Project limit reached')
   }
-  for (const [id, cell] of bits)
+  for (const [id, cell] of bits) {
+    if ((++budget.work & 16383) === 0) yield 0.99
     if (Array.isArray(cell) && cell.every((c) => c === cell[0]))
       bits.set(id, cell[0])
+  }
   if (!votes.some(Boolean) || !bits.size)
     throw Error('Mesh is smaller than a bit. Keep it as a mesh or enlarge it.')
   return next
 }
 
-export function voxelize(doc, index = null, cells = 0) {
-  const budget = { volume: 0, samples: 0, hits: 0, visits: 0, cells }
-  const groups = doc.groups.map((g, i) => {
-    const convert =
-      (index == null || i === index) && g.surface?.faces.length && !g.locked
-    const result = convert ? voxelizeGroup(g, budget) : g
+function* convert(doc, index, cells) {
+  const budget = {
+    work: 0,
+    volume: 0,
+    samples: 0,
+    hits: 0,
+    visits: 0,
+    pieces: 0,
+    fragments: 0,
+    cells,
+  }
+  const selected = doc.groups.map((g, i) =>
+    (index == null || i === index) && !g.locked
+      ? (g.surface?.faces.length ?? 0)
+      : 0,
+  )
+  const total = selected.reduce((a, b) => a + b, 0)
+  const groups = []
+  let done = 0
+  for (const [i, g] of doc.groups.entries()) {
+    let result = g
+    if (selected[i]) {
+      const steps = voxelizeGroup(g, budget)
+      while (true) {
+        const step = steps.next()
+        if (step.done) {
+          result = step.value
+          break
+        }
+        yield {
+          name: g.name,
+          pieces: budget.pieces,
+          fraction: (done + step.value * selected[i]) / total,
+          stage:
+            step.value < 0.55
+              ? 'Slicing surfaces'
+              : step.value < 0.85
+                ? 'Finding interiors'
+                : 'Placing bits',
+        }
+      }
+      done += selected[i]
+    }
     budget.cells += groupCells(result)
     if (budget.cells > 2000000) throw Error('Project limit reached')
-    return result
-  })
+    groups.push(result)
+  }
+  yield { fraction: 1, stage: 'Preparing scene', name: doc.name }
   return { ...doc, groups }
+}
+
+export function voxelize(doc, index = null, cells = 0) {
+  const steps = convert(doc, index, cells)
+  let step
+  do step = steps.next()
+  while (!step.done)
+  return step.value
+}
+
+// Yield the main thread between bounded batches, including inside one large mesh.
+export async function voxelizeAsync(doc, index, cells, progress, signal) {
+  const steps = convert(doc, index, cells)
+  let last = -Infinity
+  for (;;) {
+    signal.throwIfAborted()
+    const step = steps.next()
+    if (step.done) return step.value
+    if (performance.now() - last >= 12 || step.value.fraction === 1) {
+      progress(step.value)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      last = performance.now()
+    }
+  }
 }

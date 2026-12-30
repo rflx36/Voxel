@@ -2,7 +2,13 @@ import { BORE, isCylinder, validCylinder } from './cylinder.js'
 import { pipeAt, carveWall } from './pipe.js'
 import { subtractCut } from './ramp-mesh.js'
 import { validSurface } from './surface.js'
-import { coverage, dimensions, orientations } from './ramp.js'
+import {
+  coverage,
+  dimensions,
+  orientations,
+  isClip,
+  validClip,
+} from './ramp.js'
 import { key, unpack, BLOCK, EMPTY, subIndex, bitAt } from './mesh.js'
 import { hierarchy } from './hierarchy.js'
 export { vec, quat, anchor } from './hierarchy.js'
@@ -211,8 +217,27 @@ function encode(bits) {
   runs.set(bits, data)
   return data
 }
-export const save = (scene, active = scene.active) =>
-  JSON.stringify({
+export function save(scene, active = scene.active) {
+  // Repeated local planes share one lossless entry across the project.
+  // The owning bit already provides the origin when we reopen the file.
+  const clips = [],
+    indices = new Map()
+  const encodeShape = (shape) => {
+    if (shape?.holes)
+      return {
+        solid: encodeShape(shape.solid),
+        holes: shape.holes.map(encodeShape),
+      }
+    if (!isClip(shape)) return shape
+    const key = JSON.stringify(shape[4])
+    if (!indices.has(key)) indices.set(key, clips.push(shape[4]) - 1)
+    return indices.get(key)
+  }
+  function encodeCuts(bits) {
+    if (bits.cuts)
+      return Array.from(bits.cuts, ([id, cut]) => [id, encodeShape(cut)])
+  }
+  return JSON.stringify({
     version: 2,
     name: scene.name,
     active,
@@ -221,13 +246,15 @@ export const save = (scene, active = scene.active) =>
       build: g.build
         ? {
             bits: encode(g.build),
-            cuts: g.build.cuts ? [...g.build.cuts] : undefined,
+            cuts: encodeCuts(g.build),
           }
         : undefined,
       bits: encode(g.bits),
-      cuts: g.bits.cuts ? [...g.bits.cuts] : undefined,
+      cuts: encodeCuts(g.bits),
     })),
+    clips: clips.length ? clips : undefined,
   })
+}
 // A v1 cell already represents the same volume as one uniform 2³ cell.
 export function upgradeCoordinates(g) {
   g.position = g.position.map((v) => v * 2)
@@ -292,6 +319,18 @@ export function load(data) {
         )
         check(bitAt(bits, ...p) != null)
         const readStamp = (r) => {
+          if (Number.isSafeInteger(r)) {
+            check(Array.isArray(doc.clips) && r >= 0 && r < doc.clips.length)
+            r = [...p, 'clip', doc.clips[r]]
+          }
+          if (isClip(r)) {
+            check(
+              validClip(r) &&
+                p.every((v, i) => v === r[i]) &&
+                coverage(r, ...p) === 1,
+            )
+            return r
+          }
           check(
             Array.isArray(r) &&
               (r.length === 6 || r.length === 8 || isCylinder(r)) &&
@@ -326,7 +365,8 @@ export function load(data) {
           return r
         }
         let r
-        if (Array.isArray(stored)) r = readStamp(stored)
+        if (Array.isArray(stored) || Number.isSafeInteger(stored))
+          r = readStamp(stored)
         else {
           check(Array.isArray(stored?.holes) && stored.holes.length > 0)
           const solid = stored.solid === null ? null : readStamp(stored.solid)
@@ -361,6 +401,7 @@ export function load(data) {
     if (doc.version === 1) upgradeCoordinates(g)
   }
   hierarchy(doc.groups)
+  delete doc.clips
   doc.version = 2
   return doc
 }

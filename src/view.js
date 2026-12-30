@@ -1132,6 +1132,7 @@ export class View {
       if (e.code === 'AltLeft' || e.code === 'AltRight') this.sample(false)
     })
     window.addEventListener('keydown', (e) => {
+      if (s.pendingImport || s.loading) return
       if (this.transforming) return
       if (s.menu === 'placeRuler' || s.menu === 'ruler') {
         if (e.key === 'Escape') this.rulerMenu('close')

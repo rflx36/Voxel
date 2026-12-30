@@ -1802,3 +1802,65 @@ input[type='color'] {
     display: none;
   }
 }
+
+.dialog.glbDialog {
+  width: min(92vw, 430px);
+  margin: auto;
+  color: inherit;
+}
+.glbDialog::backdrop {
+  background: #09091299;
+}
+.glbDialog .row {
+  gap: 10px;
+}
+.glbDialog .row svg,
+.glbDialog b {
+  color: var(--rose);
+}
+.glbDialog b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.glbDialog .importName {
+  overflow-wrap: anywhere;
+  margin: 10px 0 18px;
+  color: #c9c8d1;
+}
+.importOptions {
+  display: grid;
+  gap: 8px;
+}
+.importOptions button {
+  padding: 14px;
+  gap: 14px;
+  text-align: left;
+  justify-content: flex-start;
+  background: #2b2c35;
+  white-space: normal;
+}
+.importOptions svg {
+  flex-shrink: 0;
+  color: var(--rose);
+}
+.importOptions small {
+  display: block;
+  margin-top: 4px;
+  color: #cbcad5;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 400;
+}
+.importOptions button:hover {
+  background: #41303c;
+}
+.glbDialog progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: var(--rose);
+}
+.cancelImport {
+  margin: 16px 0 0 auto;
+  color: #cac9d2;
+}

@@ -7,7 +7,7 @@ import {
 } from 'three'
 
 import { projectPaint, AtlasOverflow } from './paint.js'
-import { boundaryPlanes } from './ramp.js'
+import { boundaryPlanes, heightAt } from './ramp.js'
 import {
   sidePatch,
   inclinePatches,
@@ -280,13 +280,13 @@ function buildGeometry(bits, mergeColors) {
                 // At 45 degrees a cylinder and a wedge may project the same
                 // face onto different axes. Trace both in the first frame.
                 if (plane.projection !== incline.plane.projection) {
-                  const { u, v, projection, drive, shear } = plane
+                  const { u, v, projection } = plane
                   const point = []
                   for (const poly of patches) {
                     for (const q of poly) {
                       point[u] = q.x
                       point[v] = q.y
-                      point[projection] = intercept + shear * point[drive]
+                      point[projection] = heightAt(plane, q.x, q.y)
                       q.set(point[incline.plane.u], point[incline.plane.v])
                     }
                     if (ShapeUtils.area(poly) < 0) poly.reverse()
@@ -386,13 +386,13 @@ function buildGeometry(bits, mergeColors) {
   })
   for (const { normal, plane, shade, patches, mixed } of inclines.values()) {
     const start = pos.length
-    const { projection, drive, u, v, intercept, shear } = plane
+    const { projection, drive, u, v } = plane
     const p = [0, 0, 0]
     triangulatePatches(patches, (a, b, c) => {
       for (const point of normal[projection] > 0 ? [a, b, c] : [a, c, b]) {
         p[u] = point.x
         p[v] = point.y
-        p[projection] = intercept + shear * p[drive]
+        p[projection] = heightAt(plane, point.x, point.y)
         pos.push(...p)
         norm.push(...normal)
         rgb.push(shade.r, shade.g, shade.b)
@@ -413,12 +413,12 @@ function buildGeometry(bits, mergeColors) {
         start,
         u,
         v,
-        u === drive ? density : 1,
-        v === drive ? density : 1,
+        u === drive || plane.crossShear ? density : 1,
+        v === drive || plane.crossShear ? density : 1,
         (x, y) => {
           p[u] = Math.floor(x)
           p[v] = Math.floor(y)
-          p[projection] = Math.floor(intercept + shear * (drive === u ? x : y))
+          p[projection] = Math.floor(heightAt(plane, x, y))
           return bitAt(bits, ...p)
         },
       )

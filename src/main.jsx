@@ -145,17 +145,6 @@ function Header() {
             <FileBox />
             Import GLB <small>Add to scene</small>
           </button>
-          <button
-            aria-pressed={s.autoVoxelize}
-            title="Toggle GLB import between editable voxels and original triangles"
-            onClick={() => {
-              s.autoVoxelize = !s.autoVoxelize
-              s.ui()
-            }}
-          >
-            <Grid3X3 />
-            GLB import <small>{s.autoVoxelize ? 'Voxels' : 'Mesh'}</small>
-          </button>
           {s.groups.some((g) => !g.locked && g.surface?.faces.length > 0) && (
             <button
               title="Convert all unlocked meshes to editable bits"
@@ -222,7 +211,7 @@ function Header() {
           accept=".glb"
           ref={model}
           onChange={(e) => {
-            s.open(e.target.files[0], true)
+            s.requestOpen(e.target.files[0], true)
             e.target.value = ''
           }}
         />
@@ -232,7 +221,7 @@ function Header() {
           accept=".voxel,.json,.glb"
           ref={upload}
           onChange={(e) => {
-            s.open(e.target.files[0])
+            s.requestOpen(e.target.files[0])
             e.target.value = ''
           }}
         />
@@ -1188,10 +1177,10 @@ function Help() {
         </p>
         <p>
           Open a GLB as a project, or use Import GLB to add it to the current
-          scene. GLBs open as editable voxels. Fine detail and colors can change
-          on the bit grid. Set GLB import to Mesh in the Project menu to keep
-          triangles. Use Voxelize on a selected mesh or Project → Voxelize
-          meshes for all unlocked groups. Ctrl Z undoes the conversion.
+          scene. Choose Keep mesh to preserve the triangles or Convert to voxels
+          to slice the model into editable bits. Use Voxelize on a selected mesh
+          or Project → Voxelize meshes for all unlocked groups. Ctrl Z undoes
+          the conversion.
         </p>
         <p>
           Choose a group with Select. In Mesh groups, use Child to add a nested
@@ -1211,6 +1200,71 @@ function Help() {
     </div>
   )
 }
+function ImportDialog() {
+  const ref = useRef()
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  const pending = s.pendingImport
+  const { stage, name, fraction, pieces } = s.progress ?? {}
+  const percent = fraction == null ? null : Math.floor(100 * fraction)
+  return (
+    <dialog
+      className="panel dialog glbDialog"
+      ref={ref}
+      aria-labelledby="importTitle"
+      onCancel={(e) => {
+        e.preventDefault()
+        s.cancelImport()
+      }}
+    >
+      <div className="row">
+        {pending ? <FileBox /> : <Boxes />}
+        <strong id="importTitle">
+          {pending ? (pending.append ? 'Add GLB to scene' : 'Open GLB') : stage}
+        </strong>
+        {percent != null && <b>{percent}%</b>}
+      </div>
+      <p className="importName">{pending ? pending.file.name : name}</p>
+      {pending ? (
+        <div className="importOptions">
+          <button onClick={() => s.acceptImport(false)}>
+            <Triangle />
+            <span>
+              Keep mesh
+              <small>
+                Preserve triangles and textures. You can voxelize later.
+              </small>
+            </span>
+          </button>
+          <button onClick={() => s.acceptImport(true)}>
+            <Boxes />
+            <span>
+              Convert to voxels
+              <small>
+                Slice into editable 1-bit pieces for carving, painting and
+                moving. Colors may change.
+              </small>
+            </span>
+          </button>
+        </div>
+      ) : (
+        <progress aria-label="Loading progress" max="1" value={fraction} />
+      )}
+      {pieces > 0 && <p>{pieces.toLocaleString()} surface pieces processed</p>}
+      <button
+        className="cancelImport"
+        disabled={s.loading?.signal.aborted}
+        onClick={() => s.cancelImport()}
+      >
+        {s.loading?.signal.aborted ? 'Canceling…' : 'Cancel'}
+      </button>
+    </dialog>
+  )
+}
+
 function App() {
   const [, render] = useReducer((x) => x + 1, 0)
   const ref = useRef()
@@ -1240,7 +1294,7 @@ function App() {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
-          s.open(e.dataTransfer.files[0], true)
+          s.requestOpen(e.dataTransfer.files[0], true)
         }}
       >
         <canvas ref={ref} aria-label="Voxel viewport" />
@@ -1296,12 +1350,13 @@ function App() {
           </span>
         </div>
         <Bar />
-        {(s.loading || s.message) && (
+        {!s.loading && s.message && (
           <div role="status" className="toast panel">
-            {s.loading ? 'Loading file…' : s.message}
+            {s.message}
           </div>
         )}
       </main>
+      {(s.pendingImport || s.loading) && <ImportDialog />}
       <Help />
       {s.menu === 'commands' && <CommandPanel s={s} />}
     </>

@@ -140,7 +140,10 @@ export function traceTarget(target) {
     const point = [0, 0, 0]
     point[u] = p.x - 0.5
     point[v] = p.y - 0.5
-    point[axis] = shear ? point[drive] * shear : 0
+    point[axis] = shear
+      ? point[drive] * shear +
+        point[3 - axis - drive] * (target.crossShear ?? 0)
+      : 0
     return point
   }
   const edges = []
@@ -153,6 +156,11 @@ export function traceTarget(target) {
     polys = new Map()
   const coord = (i, a) => position.getComponent(i, a)
   const id = (p) => Math.round(p.x * 1e6) + ',' + Math.round(p.y * 1e6)
+  const tilt = (j) =>
+    shear
+      ? coord(j, drive) * shear +
+        coord(j, 3 - axis - drive) * (target.crossShear ?? 0)
+      : 0
   const seed = vertex(triangle * 3)
   for (let i = 0; i < count; i += 3) {
     const a = vertex(i)
@@ -160,19 +168,11 @@ export function traceTarget(target) {
       normal.getComponent(a, axis) * sign <= 0 ||
       Math.abs(normal.getComponent(a, axis) - normal.getComponent(seed, axis)) >
         1e-5 ||
-      Math.abs(coord(a, axis) - plane - (shear ? coord(a, drive) * shear : 0)) >
-        0.005
+      Math.abs(coord(a, axis) - plane - tilt(a)) > 0.005
     )
       continue
     const ids = [a, vertex(i + 1), vertex(i + 2)]
-    if (
-      ids.some(
-        (j) =>
-          Math.abs(
-            coord(j, axis) - plane - (shear ? coord(j, drive) * shear : 0),
-          ) > 0.005,
-      )
-    )
+    if (ids.some((j) => Math.abs(coord(j, axis) - plane - tilt(j)) > 0.005))
       continue
     let poly = ids.map(
       (j) =>
@@ -189,7 +189,9 @@ export function traceTarget(target) {
     if (shear) {
       const depth = (p) =>
         plane +
-        shear * (start[drive] + w * (drive === u ? p.x : p.y)) -
+        shear * (start[drive] + w * (drive === u ? p.x : p.y)) +
+        (target.crossShear ?? 0) *
+          (start[3 - axis - drive] + w * (drive === u ? p.y : p.x)) -
         start[axis]
       poly = clip(clip(poly, depth), (p) => w - depth(p))
     }
@@ -245,7 +247,13 @@ export class BrushOutline extends LineSegments2 {
     const { frame, geometry, triangle, axis, plane, shear, drive, start, w } =
       target
     const center = start.map((x, i) => x + (target.cylinder?.dims[i] ?? w) / 2)
-    if (geometry) center[axis] = plane + (shear ? center[drive] * shear : 0)
+    if (geometry)
+      center[axis] =
+        plane +
+        (shear
+          ? center[drive] * shear +
+            center[3 - axis - drive] * (target.crossShear ?? 0)
+          : 0)
     cursor.position.fromArray(center).applyMatrix4(frame)
     cursor.scale.setScalar(target.cylinder?.params[0] ?? w)
     if (target.fragment) {

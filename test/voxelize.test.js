@@ -114,3 +114,104 @@ test('round walls and open pipe bores retain partial cells on all axes', () => {
       assert.equal(bitAt(result, ...center), thickness ? undefined : 0x456789)
     }
 })
+
+import { Group, Mesh, Raycaster, Vector3 } from 'three'
+import { pickShape, rotateCell } from '../src/pick-shape.js'
+import { surfaceHit } from '../src/placement.js'
+import { containsPoint } from '../src/ramp.js'
+import { cutAt } from '../src/mesh.js'
+import { traceTarget } from '../src/outline.js'
+
+function volume(bits) {
+  const geo = geometry(bits, true)
+  const vertices = geo.attributes.position
+  const get = (i) => new Vector3().fromBufferAttribute(vertices, i)
+  let sum = 0
+  for (let i = 0; i < vertices.count; i += 3)
+    sum += get(i).dot(get(i + 1).cross(get(i + 2))) / 6
+  geo.dispose()
+  return sum
+}
+
+test('individual bits retain a thin off-center slab missed by center rays', () => {
+  const g = asMesh(brush(new Map(), [0, 0, 0], 1, 0xabcdef, 'Place'))
+  g.surface.points = g.surface.points.map(([x, y, z]) => [
+    x * 0.07 + 0.12,
+    y * 0.16 + 0.21,
+    z * 0.1 + 0.15,
+  ])
+  const bits = convert(g)
+  assert.equal(bitCount(bits), 1)
+  assert.ok(Math.abs(volume(bits) - 0.07 * 0.16 * 0.1) < 1e-7)
+  assert.ok(containsPoint(cutAt(bits, 0, 0, 0), [0.15, 0.3, 0.19]))
+  assert.ok(!containsPoint(cutAt(bits, 0, 0, 0), [0.5, 0.5, 0.5]))
+  let copy = pickShape(bits, [0, 0, 0], 1)
+  for (let i = 0; i < 4; i++) copy = rotateCell(copy, 1, 2)
+  assert.ok(Math.abs(volume(copy.bits) - volume(bits)) < 1e-7)
+  assert.ok(containsPoint(cutAt(copy.bits, 0, 0, 0), [0.15, 0.3, 0.19]))
+})
+
+test('a diagonal across all three axes is split exactly, pickable and locally editable', () => {
+  const g = group('Tetrahedron')
+  g.surface = {
+    points: [
+      [0, 0, 0],
+      [3, 0, 0],
+      [0, 3, 0],
+      [0, 0, 3],
+    ],
+    faces: [
+      [0, 2, 1],
+      [0, 1, 3],
+      [0, 3, 2],
+      [1, 2, 3],
+    ].map((f) => [...f, 0xffbb33, 0, 0, 0, 0, 0, 0]),
+  }
+  const bits = convert(g)
+  assert.equal(bitCount(bits), 10)
+  const encoded = save({
+    name: 'Shared clips',
+    groups: [group('A', bits), group('B', bits)],
+  })
+  assert.ok(JSON.parse(encoded).clips.length <= bits.cuts.size)
+  assert.equal(save(load(encoded)), encoded)
+  assert.ok(Math.abs(volume(bits) - 4.5) < 1e-6)
+  const model = group('Test', bits)
+  const o = new Group(),
+    m = new Mesh(geometry(bits))
+  m.userData.index = 0
+  o.add(m)
+  o.updateMatrixWorld()
+  const ray = new Raycaster(new Vector3(0.15, 0.2, 6), new Vector3(0, 0, -1))
+  const hit = surfaceHit(
+    ray,
+    [o],
+    { visible: false },
+    { active: 0, current: model, groups: [model], size: 1 },
+    1,
+  )
+  assert.deepEqual(hit.base, [0, 0, 2])
+  const line = traceTarget(hit.target)
+  assert.ok(line.length >= 18 && line.every(Number.isFinite))
+  m.geometry.dispose()
+  const result = brush(bits, [0, 0, 2], 1, 0, 'Carve')
+  assert.equal(bitCount(result), 9)
+  assert.ok(Math.abs(volume(result) - (4.5 - 1 / 6)) < 1e-6)
+  assert.equal(cutAt(result, 0, 0, 1), cutAt(bits, 0, 0, 1))
+  assert.equal(bitCount(bits), 10)
+})
+
+test('inside corners preserve the missing section and allow individual bit painting', () => {
+  const box = brush(new Map(), [0, 0, 0], 2, 0xffccff, 'Place')
+  const g = asMesh(brush(box, [1, 1, 1], 1, 0, 'Carve'))
+  g.surface.points = g.surface.points.map((p) => p.map((x) => x / 2))
+  const bits = convert(g)
+  assert.equal(bitCount(bits), 1)
+  assert.ok(Math.abs(volume(bits) - 0.875) < 1e-6)
+  const paint = brush(bits, [0, 0, 0], 1, 0x11cc66, 'Paint')
+  assert.equal(bitAt(paint, 0, 0, 0), 0x11cc66)
+  assert.equal(volume(bits), volume(paint))
+  const doc = JSON.parse(save({ name: 'Test', groups: [group('Bit', bits)] }))
+  doc.clips[doc.groups[0].cuts[0][1].holes[0]][0] = [0, 0, 0, 1]
+  assert.throws(() => load(JSON.stringify(doc)), /Invalid/)
+})

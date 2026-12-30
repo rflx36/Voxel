@@ -63,8 +63,8 @@ function startsOnSurface(s, objects) {
   )
 }
 
-// Picking and the baseplate use the same mesh frame, including parent
-// transforms and pivot offsets. Tilted groups need a fresh world grid.
+// Placement stays on the active mesh's local grid, independent of the
+// world-space floor texture. Tilted groups need a fresh world grid.
 export function groundFrame(s, objects, empty = startsOnSurface(s, objects)) {
   if (empty) return identity
   const frame = objects[s.active].children[0].matrixWorld

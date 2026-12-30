@@ -160,7 +160,7 @@ test('baseplate is aligned at four studs per meter and preserves the ground surf
   day.setBaseplate(true)
   assert.equal(floor.material, plate)
 })
-test('baseplate lines match actual brush cells across grid offsets, turns and camera recentering', () => {
+test('baseplate stays world-aligned across mesh offsets, turns and camera recentering', () => {
   const day = new Daylight()
   day.setBaseplate(true)
   const map = day.floor.material.map
@@ -172,6 +172,11 @@ test('baseplate lines match actual brush cells across grid offsets, turns and ca
   }
   const isInteger = (n) =>
     assert.ok(Math.abs(n - Math.round(n)) < 1e-6, String(n))
+  const camera = new V(52.5, 60, -38.25)
+  day.follow({ position: camera })
+  const reference = uvAt(camera)
+  assert.ok(Math.abs(reference.x - camera.x / (2 * BITS_PER_METER)) < 1e-6)
+  assert.ok(Math.abs(reference.y + camera.z / (2 * BITS_PER_METER)) < 1e-6)
   for (const rotation of [
     [0, 0, 0],
     [0, 37, 0],
@@ -184,22 +189,25 @@ test('baseplate lines match actual brush cells across grid offsets, turns and ca
     const { state, objects } = fixture([g])
     const frame = groundFrame(state, objects)
     assert.equal(!!frame, rotation[0] === 0)
-    const camera = new V(52.5, 60, -38.25)
-    day.follow({ position: camera }, frame)
+    day.follow({ position: camera })
     const ray = new T.Raycaster(camera, new V(0, -1, 0))
     for (const size of [4, 8, 16]) {
       state.size = size
       const pick = surfaceHit(ray, objects, day.floor, state, 0)
       assert.equal(pick.newGroup, !frame)
       const uv = uvAt(pick.position)
-      // The brush center is half a brush step from the closest grid line.
-      for (const v of uv.toArray())
-        isInteger((v * 2 * BITS_PER_METER) / size - 0.5)
-      const grid = pick.position.clone().applyMatrix4(day.worldToGrid)
-      for (const v of [grid.x, grid.z]) isInteger(v / size - 0.5)
-      day.follow({ position: new V(-1100, 80, 795) }, frame)
+      // Snapping is local to the mesh. The floor itself never inherits that frame.
+      const local = pick.position
+        .clone()
+        .applyMatrix4(pick.target.frame.clone().invert())
+      for (const v of local.toArray()) isInteger(v / size - 0.5)
+      if (pick.newGroup)
+        for (const v of uv.toArray())
+          isInteger((v * 2 * BITS_PER_METER) / size - 0.5)
+      day.follow({ position: new V(-1100, 80, 795) })
+      assert.ok(uvAt(camera).distanceTo(reference) < 1e-6)
       assert.ok(uvAt(pick.position).distanceTo(uv) < 1e-6)
-      day.follow({ position: camera }, frame)
+      day.follow({ position: camera })
     }
   }
 })

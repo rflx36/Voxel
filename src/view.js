@@ -11,7 +11,7 @@ import { CHECKER, checker, CLAY_WIRE } from './checker.js'
 import { FaceGrid } from './face-grid.js'
 import { AvatarRuler } from './avatar-ruler.js'
 import { Daylight } from './daylight.js'
-import { groundFrame, surfaceHit } from './placement.js'
+import { surfaceHit } from './placement.js'
 import { inBranch } from './hierarchy.js'
 import { vec, quat } from './project.js'
 import { maxDiameter, profiles } from './cylinder.js'
@@ -82,7 +82,6 @@ function gridPlane() {
       radius: { value: 200 },
       center: { value: new V() },
       interval: { value: BLOCK },
-      worldToGrid: { value: new T.Matrix4() },
       majorStep: { value: 5 },
     },
     vertexShader: `varying vec3 pt;
@@ -90,14 +89,13 @@ function gridPlane() {
     fragmentShader: `varying vec3 pt;
     uniform vec3 center;
     uniform float radius,interval,majorStep;
-    uniform mat4 worldToGrid;
     float line(vec2 p){
       vec2 w=max(fwidth(p),vec2(.00001));
       vec2 d=abs(fract(p-.5)-.5)/w;
       return max(0.,1.-min(d.x,d.y))*(1.-smoothstep(.35,1.,max(w.x,w.y)));
     }
     void main(){
-      vec2 uv=(worldToGrid * vec4(pt.x,0.,pt.z,1.)).xz/interval;
+      vec2 uv=pt.xz/interval;
       float a=(line(uv)*.115+line(uv/majorStep)*.075)*(1.-smoothstep(.07,1.,distance(pt.xz,center.xz)/radius));
       gl_FragColor=vec4(.70,.74,.83,a);
     }`,
@@ -572,8 +570,7 @@ export class View {
     this.daylight.visible = !clean
     this.scene.fog = clean ? null : this.daylight.fog
     this.daylight.setBaseplate(s.baseplate)
-    this.daylight.follow(cam, s.baseplate ? groundFrame(s, this.objects) : null)
-    u.worldToGrid.value.copy(this.daylight.worldToGrid)
+    this.daylight.follow(cam)
     u.majorStep.value = !s.baseplate
       ? 5
       : u.interval.value < BITS_PER_STUD

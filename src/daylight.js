@@ -132,8 +132,6 @@ function sky() {
 export class Daylight extends T.Group {
   constructor() {
     super()
-    this.gridToWorld = new T.Matrix4()
-    this.worldToGrid = new T.Matrix4()
     this.floor = grass()
     this.sky = sky()
     this.add(this.floor, this.sky)
@@ -159,26 +157,17 @@ export class Daylight extends T.Group {
       this.floor.name = this.defaultName
     }
   }
-  follow(camera, frame = null) {
+  follow(camera) {
     const p = camera.position
     this.sky.position.copy(p)
+    // Both ground textures repeat evenly across this distance. Recenter
+    // the plane by whole repeats so the pattern stays fixed in world space.
     const tile = 16 * BLOCK
-    const m = this.onPlate && frame?.elements
-    // Use a horizontal mesh axis even when a group lies on its side.
-    const column = m && Math.abs(m[1]) > 0.5 ? 8 : 0
-    const yaw = m ? Math.atan2(-m[column + 2], m[column]) : 0
-    const grid = this.gridToWorld.makeRotationY(yaw)
-    if (m) grid.setPosition(m[12], 0, m[14])
-    this.worldToGrid.copy(grid).invert()
-    const center = this.floor.position.copy(p).applyMatrix4(this.worldToGrid)
-    center
-      .set(
-        Math.round(center.x / tile) * tile,
-        0,
-        Math.round(center.z / tile) * tile,
-      )
-      .applyMatrix4(grid)
-    this.floor.rotation.set(-Math.PI / 2, yaw, 0, 'YXZ')
+    this.floor.position.set(
+      Math.round(p.x / tile) * tile,
+      0,
+      Math.round(p.z / tile) * tile,
+    )
     this.floor.visible = p.y > 0
     this.floor.updateMatrixWorld()
   }

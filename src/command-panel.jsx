@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Terminal, X, Play, Clipboard, Check } from 'lucide-react'
+import { hasGeometry } from './project.js'
 import { BITS_PER_STUD, BLOCK } from './mesh.js'
 import { describe, execute, example } from './commands.js'
 
@@ -46,9 +47,7 @@ export function CommandPanel({ s }) {
       s.change(next.doc, next.active)
       s.view.focus(
         !s.shown ||
-          (!s.tree.children[s.active].length &&
-            !s.current.bits.size &&
-            !s.current.build?.size),
+          (!s.tree.children[s.active].length && !hasGeometry(s.current)),
       )
       s.toast('Ran ' + count + ' · Ctrl Z to undo')
     } catch (error) {

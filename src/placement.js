@@ -57,6 +57,7 @@ function matchingCap(bits, cell, axis, params) {
 }
 function startsOnSurface(s, objects) {
   return (
+    !s.current.surface &&
     !s.current.bits.size &&
     objects[s.active].visible &&
     !s.groups.some((g) => g.parent === s.active)

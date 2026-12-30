@@ -13,6 +13,7 @@ import {
   Boxes,
   CornerDownRight,
   FilePlus2,
+  FileBox,
   FolderOpen,
   Save,
   Terminal,
@@ -103,6 +104,7 @@ function Field({ disabled, value, commit, label, type = 'text' }) {
 }
 function Header() {
   const upload = useRef()
+  const model = useRef()
   return (
     <header>
       <div className="brand">
@@ -134,7 +136,14 @@ function Header() {
           </button>
           <button onClick={() => upload.current.click()}>
             <FolderOpen />
-            Open project
+            Open project <small>.voxel / .glb</small>
+          </button>
+          <button
+            onClick={() => model.current.click()}
+            title="Add a GLB to this project"
+          >
+            <FileBox />
+            Import GLB <small>Add to scene</small>
           </button>
           <button onClick={() => s.export('voxel')}>
             <Save />
@@ -190,7 +199,17 @@ function Header() {
         <input
           hidden
           type="file"
-          accept=".voxel,.json"
+          accept=".glb"
+          ref={model}
+          onChange={(e) => {
+            s.open(e.target.files[0], true)
+            e.target.value = ''
+          }}
+        />
+        <input
+          hidden
+          type="file"
+          accept=".voxel,.json,.glb"
           ref={upload}
           onChange={(e) => {
             s.open(e.target.files[0])
@@ -1148,6 +1167,12 @@ function Help() {
           edit.
         </p>
         <p>
+          Open a GLB as a project, or use Import GLB to add it to the current
+          scene. Dropping a GLB into the viewport also adds it. Use Vertex, Edge
+          or Face to edit imported triangles. You can build new voxels on their
+          surfaces. Ctrl Z undoes the import.
+        </p>
+        <p>
           Choose a group with Select. In Mesh groups, use Child to add a nested
           group or Parent to attach an existing group. Choose Scene root to
           detach. Moving or rotating a parent carries its children. F focuses
@@ -1189,7 +1214,14 @@ function App() {
   return (
     <>
       <Header />
-      <main className={s.fly ? 'player' : ''}>
+      <main
+        className={s.fly ? 'player' : ''}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault()
+          s.open(e.dataTransfer.files[0], true)
+        }}
+      >
         <canvas ref={ref} aria-label="Voxel viewport" />
         <Groups />
         <Compass />
@@ -1243,7 +1275,11 @@ function App() {
           </span>
         </div>
         <Bar />
-        {s.message && <div className="toast panel">{s.message}</div>}
+        {(s.loading || s.message) && (
+          <div role="status" className="toast panel">
+            {s.loading ? 'Loading file…' : s.message}
+          </div>
+        )}
       </main>
       <Help />
       {s.menu === 'commands' && <CommandPanel s={s} />}

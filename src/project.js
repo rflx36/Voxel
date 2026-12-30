@@ -193,6 +193,9 @@ export const blank = () => ({
 // voxel map in the same local space handles subsequent brush strokes.
 const emptyBits = new Map()
 export const liveBits = (g) => (g.surface ? (g.build ?? emptyBits) : g.bits)
+// GLB surfaces have editable triangles without an original voxel map.
+export const hasGeometry = (g) =>
+  !!(g.build?.size || (g.surface ? g.surface.faces.length : g.bits.size))
 export const groupCells = (g) => g.bits.size + (g.build?.size ?? 0)
 const runs = new WeakMap()
 function encode(bits) {

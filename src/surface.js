@@ -186,7 +186,7 @@ export function selectedVertices(surface, kind, selection) {
   ]
 }
 
-function sideTriangle(points, a, b, c, color) {
+export function sideTriangle(points, a, b, c, color) {
   const n = faceNormal({ points, faces: [[a, b, c]] }, 0).toArray()
   const axis = n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs)))
   const uv = []

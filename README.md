@@ -2,6 +2,14 @@
 
 Open **Voxel.html** in a desktop browser with WebGL 2. The app, editor icons, Inter font and editable Sakura Shrine are bundled in that file. No installation or network connection is needed.
 
+## Import GLB
+
+Choose **Project → Open project** to open a GLB on its own. Choose **Project → Import GLB** or drop a GLB onto the viewport to add it to the current scene. Imports run locally. Ctrl Z undoes the whole operation.
+
+The importer keeps mesh hierarchy, pivot locations and scale (32 bits per meter). It loads the default scene as static triangles, with flat shading, face colors and embedded base-color textures up to 1024 pixels per side. Vertex colors are averaged per triangle. Rigging, animations, transparency and PBR effects are not retained. Use an uncompressed GLB 2.0 file with embedded resources, up to 64 MB, 500,000 triangles and 256 groups per project.
+
+Use **Vertex**, **Edge** or **Face** to edit imported surfaces. You can place fresh voxels on them, then paint, carve or marquee those additions. Save as **.voxel** to keep editing. Large models can exceed browser autosave storage, so save a file after importing.
+
 ## Start building
 
 The editor opens in first person with **Checker** shading. Every voxel face has a black-and-white checkerboard with one square per bit. The pattern stays aligned to the mesh when you rotate it or change the anchor. Press **T** for Shaded to see the saved colors. Painting, picking a color or changing the palette color also reveals the colors.
@@ -26,7 +34,7 @@ In flight, the lower-right hand holds the current block, pickaxe, brush or eyedr
 
 **Backtick** (the key below Esc) equips Fill. Click either button to mark **From**, then aim at **To** on the same group grid. Choose **Block** for a box, **Ramp** for a single continuous incline across the selection, or **Repeat** for one slope per brush-sized cell. Press **P** to cycle these choices and **X / R / Z** to turn either slope. Left-click fills empty space inside the mint shape. Right-click cuts the pink shape. On bare ground only placement is available. Counts are in brush-sized cells along X, Y and Z, including both endpoints. Each operation is one undo step and leaves Fill equipped. While choosing **To**, Q and E change movement speed only. The brush stays at its original size, and speed returns to normal after placement, removal or cancellation. Esc or switching tools cancels the pending selection. In free cursor mode, right-drag still orbits and middle-drag still pans.
 
-Choose the project name in the header to rename the scene, start with one block, open a .voxel file or load the sample. The editor autosaves one workspace per browser storage location. Download a .voxel file before starting another project or switching between localhost and the offline file.
+Choose the project name in the header to rename the scene, start with one block, open a .voxel or .glb file or load the sample. The editor autosaves one workspace per browser storage location. Download a .voxel file before starting another project or switching between localhost and the offline file.
 
 | Input | Action |
 | --- | --- |

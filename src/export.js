@@ -2,7 +2,7 @@ import { Scene, Group, Mesh, MeshStandardMaterial } from 'three'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { hierarchy } from './hierarchy.js'
 import { checker } from './checker.js'
-import { quat } from './project.js'
+import { quat, hasGeometry } from './project.js'
 import { BITS_PER_METER } from './mesh.js'
 import { groupGeometry } from './surface.js'
 import { paintMap } from './paint.js'
@@ -23,8 +23,7 @@ export async function exportModel(groups, geometryFor, checked = false) {
     for (const i of order.slice().reverse()) {
       const g = groups[i]
       if (!visible[i]) continue
-      if (g.build?.size || (g.bits.size && g.surface?.faces.length !== 0))
-        included.add(i)
+      if (hasGeometry(g)) included.add(i)
       if (included.has(i) && g.parent != null) included.add(g.parent)
     }
     for (const i of order) {
@@ -37,8 +36,7 @@ export async function exportModel(groups, geometryFor, checked = false) {
       ;(nodes[g.parent] ?? scene).add(node)
     }
     function makeNode(g, i) {
-      if (!g.build?.size && (!g.bits.size || g.surface?.faces.length === 0))
-        return new Group()
+      if (!hasGeometry(g)) return new Group()
       // Never inherit an unoptimized mesh from a preview or a third-party caller.
       const preview = geometryFor?.(i)
       const source = preview?.userData.optimized ? preview : groupGeometry(g)

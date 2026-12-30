@@ -6,6 +6,7 @@ import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
 import { Vector3 } from 'three'
 import { CHECKER } from './checker.js'
+import { importGLB, appendGLB } from './glb-import.js'
 import { exportModel } from './export.js'
 import { shrine } from './shrine.js'
 import {
@@ -520,33 +521,63 @@ export class Studio {
     this.menu = ''
     this.refresh()
   }
-  reset(doc) {
-    this.collapsedGroups.clear()
-    if (this.view?.ruler) this.view.ruler.pose = null
+  reset(doc, { glb = false, append = false } = {}) {
+    if (!append) {
+      this.collapsedGroups.clear()
+      if (this.view?.ruler) this.view.ruler.pose = null
+    }
     if (this.editor) this.editor.kind = ''
     this.focused = false
     this.menu = ''
-    this.tool = 0
+    this.tool = glb ? 4 : 0
     this.fill = false
     this.marquee = false
     this.fragment = null
     this.slope = false
     this.cylinder = false
-    this.size = BLOCK
+    if (glb) this.mode = 1
+    if (!append) this.size = BLOCK
     this.change(doc, initialGroup(doc))
-    this.view.home()
+    if (append) this.view.focus(true, (_, i) => i >= this.active)
+    else this.view.home()
   }
   newScene(sample = false) {
     this.reset(sample ? shrine() : blank())
   }
-  async open(file) {
-    if (!file) return
+  async open(file, append = false) {
+    if (!file || this.loading) return
+    const glb = /\.glb$/i.test(file.name)
+    if (append && !glb) return this.toast('Choose a .glb model to import')
+    const original = this.doc
+    this.loading = true
+    this.menu = ''
+    this.ui()
+    let doc
     try {
-      this.reset(load(await file.text()))
-      this.toast('Project opened')
-    } catch {
-      this.toast('Cannot open this file. Choose a valid .voxel project.')
+      if (glb) {
+        if (file.size > 64 * 1024 * 1024)
+          throw Error('Choose a GLB under 64 MB.')
+        const model = await importGLB(await file.arrayBuffer(), file.name)
+        doc = append ? appendGLB(original, model) : model
+      } else doc = load(await file.text())
+    } catch (e) {
+      return this.toast(
+        glb
+          ? 'GLB import failed · ' +
+              String(e?.message || 'Invalid model').slice(0, 120)
+          : 'Cannot open this file. Choose a valid .voxel project.',
+      )
+    } finally {
+      this.loading = false
+      this.ui()
     }
+    if (original !== this.doc)
+      return this.toast('Project changed while loading. Please try again.')
+    if (this.fly) this.view.fly(false)
+    this.reset(doc, { glb, append })
+    this.toast(
+      glb ? 'GLB loaded · editable mesh · Ctrl Z to undo' : 'Project opened',
+    )
   }
   add(copy = false, child = false) {
     if (this.editor) this.editor.kind = ''
@@ -713,7 +744,7 @@ export class Studio {
       ? { build: bits.size ? bits : undefined, visible: true }
       : { bits, visible: true }
     if (hit.first) Object.assign(patch, hit.first)
-    else if (!g.bits.size && !this.tree.children[index]?.length)
+    else if (!g.surface && !g.bits.size && !this.tree.children[index]?.length)
       Object.assign(
         patch,
         anchor(

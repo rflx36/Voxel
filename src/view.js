@@ -13,7 +13,7 @@ import { AvatarRuler } from './avatar-ruler.js'
 import { Daylight } from './daylight.js'
 import { surfaceHit } from './placement.js'
 import { inBranch } from './hierarchy.js'
-import { vec, quat } from './project.js'
+import { vec, quat, hasGeometry } from './project.js'
 import { maxDiameter, profiles } from './cylinder.js'
 import { HeldItem } from './held-item.js'
 
@@ -364,7 +364,7 @@ export class View {
       !s.current.locked &&
       s.tool >= 5 &&
       active.visible &&
-      (active.bits.size || s.tree.children[s.active].length) &&
+      (hasGeometry(s.current) || s.tree.children[s.active].length) &&
       !s.fly
     ) {
       ctl.enabled = true
@@ -443,12 +443,13 @@ export class View {
     s.refresh()
     const list = all
       ? this.objects.filter(
-          (o, i) => o.visible && (!include || include(s.groups[i])),
+          (o, i) => o.visible && (!include || include(s.groups[i], i)),
         )
       : this.branch()
     const box = new T.Box3()
     for (const o of list)
-      if (o.bits.size) box.expandByObject(o.children[0], true)
+      if (o.children[0].geometry.attributes.position.count)
+        box.expandByObject(o.children[0], true)
     if (box.isEmpty()) {
       this.target.set(0, 0, 0)
       this.distance = 6 * BLOCK

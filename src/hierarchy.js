@@ -7,7 +7,7 @@ export const quat = (g) =>
   )
 // XYZ, retaining precision near a vertical hinge. Three's default Euler
 // conversion snaps to gimbal lock early enough to drift on long assemblies.
-function degrees(q) {
+export function degrees(q) {
   const m = new Matrix4().makeRotationFromQuaternion(q.normalize()).elements
   const cosY = Math.hypot(m[0], m[4])
   return [

@@ -64,7 +64,7 @@ export function ComponentModes({ s }) {
           Cull
         </button>
       </div>
-      {s.current.surface && (
+      {s.current.surface && s.current.bits.size > 0 && (
         <button
           className="panel restore"
           title="Return to the voxels before the first mesh edit, discarding later edits and blocks (undoable)"

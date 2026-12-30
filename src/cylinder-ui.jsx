@@ -137,8 +137,9 @@ export function CylinderControls({ s }) {
       </button>
       <button
         className="along"
-        title="Cycle cylinder axis (R)"
-        onClick={() => s.setRound({ axis: (axis + 1) % 3 })}
+        title="Cycle length axis"
+        aria-label={'Length axis ' + 'XYZ'[axis] + ', click to cycle'}
+        onClick={() => s.turnBrush((axis + 2) % 3)}
       >
         {'XYZ'[axis]}
       </button>
@@ -289,7 +290,7 @@ export function CylinderControls({ s }) {
               <button
                 key={name}
                 aria-pressed={axis === i}
-                onClick={() => s.setRound({ axis: i })}
+                onClick={() => i !== axis && s.turnBrush(3 - axis - i)}
               >
                 {name}
               </button>

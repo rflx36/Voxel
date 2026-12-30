@@ -222,7 +222,26 @@ export class HeldItem {
       this.action = { tool, start: now, duration: tool === 1 ? 350 : 265 }
   }
   brushGeometry(s) {
-    return s.fragment?.mesh ?? (s.slope ? this.wedges[s.direction] : this.box)
+    if (s.fillSlope) return this.wedges[s.fillDirection ?? 0]
+    if (!s.cylinder)
+      return s.fragment?.mesh ?? (s.slope ? this.wedges[s.direction] : this.box)
+    const round = resolvedRound(s.round, s.size)
+    const { diameter, profile, length, axis, size, thickness, omit } = round
+    const id = [
+      diameter,
+      profile,
+      length,
+      axis,
+      size,
+      thickness,
+      ...omit,
+    ].join()
+    if (id !== this.roundId) {
+      const scale = 1 / Math.max(diameter, length)
+      this.roundGeometry = sectionMesh(round).scale(scale, scale, scale)
+      this.roundId = id
+    }
+    return this.roundGeometry
   }
   update(s, now, dt, moving) {
     // Keep the hand and center preview on the same animation clock. Retain
@@ -233,10 +252,14 @@ export class HeldItem {
     if (preview.target && (preview.target !== brush || !s.canTurn))
       preview.reset()
     const model = preview.target ? preview.model : null
-    const fragment = s.fragment?.mesh && (model?.geometry ?? brush)
-    if (this.fragment !== fragment) {
-      this.fragment?.dispose()
-      this.fragment = fragment
+    // The starting mesh stays in use through successive turns. Release it
+    // only after both displays have switched to another shape.
+    const displayed = model?.geometry ?? brush
+    const generated = s.cylinder || s.fragment?.mesh ? displayed : null
+    if (this.generated !== generated) {
+      if (this.generated === this.roundGeometry) this.roundId = null
+      this.generated?.dispose()
+      this.generated = generated
     }
     if (!s.fly || s.hideItem) {
       this.action = null
@@ -264,28 +287,7 @@ export class HeldItem {
     this.rest.visible = index === 0
     this.shaft.visible = index !== 0
     this.block.quaternion.copy(preview.model.quaternion)
-    if (s.cylinder) {
-      const round = resolvedRound(s.round, s.size)
-      const { diameter, profile, length, axis } = round
-      const id = [
-        diameter,
-        profile,
-        length,
-        axis,
-        round.size,
-        round.thickness,
-        ...s.round.omit,
-      ].join()
-      if (id !== this.roundId) {
-        this.roundGeometry?.dispose()
-        const geo = sectionMesh(round)
-        const scale = 1 / Math.max(diameter, length)
-        geo.scale(scale, scale, scale)
-        this.roundId = id
-        this.roundGeometry = geo
-      }
-      this.block.geometry = this.roundGeometry
-    } else this.block.geometry = model?.geometry ?? brush
+    this.block.geometry = displayed
     if (s.mode === CHECKER) {
       this.block.material = this.checked
       mapBrush(

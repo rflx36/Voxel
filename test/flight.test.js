@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { View, clickTool, movementSpeed } from '../src/view.js'
-import { Daylight } from '../src/daylight.js'
+import { Daylight, BITS_PER_STUD, STUDS_PER_METER } from '../src/daylight.js'
 import { FaceGrid } from '../src/face-grid.js'
 import { bitCount } from '../src/mesh.js'
 import { group, blank, quat, brush } from '../src/project.js'
@@ -127,6 +127,31 @@ test('daylight contains just the grass and clear sky', () => {
   )
 })
 
+test('baseplate is aligned at four studs per meter and preserves the ground surface', () => {
+  const day = new Daylight()
+  const { floor } = day
+  const grass = floor.material
+  day.setBaseplate(true)
+  const plate = floor.material
+  assert.notEqual(plate, grass)
+  assert.equal(STUDS_PER_METER, 4)
+  assert.equal(BITS_PER_STUD, 4)
+  const repeat = floor.geometry.parameters.width / plate.map.repeat.x
+  assert.equal(repeat / 8, BLOCK / 4)
+  day.follow({ position: new V(777, 42, -499) })
+  assert.equal((floor.position.x / repeat) % 1, 0)
+  assert.equal(Math.abs((floor.position.z / repeat) % 1), 0)
+  const [hit] = new T.Raycaster(
+    new V(3, 20, 3),
+    new V(0, -1, 0),
+  ).intersectObject(floor)
+  assert.ok(Math.abs(hit.point.y) < 1e-6)
+  day.setBaseplate(false)
+  assert.equal(day.floor, floor)
+  assert.equal(floor.material, grass)
+  day.setBaseplate(true)
+  assert.equal(floor.material, plate)
+})
 test('build buttons, sample and other tools use the appropriate mode', () => {
   for (const tool of [0, 1, 2, 3, 4]) {
     const s = { tool, fly: true }

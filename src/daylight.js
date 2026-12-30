@@ -56,6 +56,53 @@ function grass() {
   return floor
 }
 
+// One exported meter spans a block. Render the studs on the existing
+// y=0 plane so aiming and snapping stay exact, including at long distances.
+export const STUDS_PER_METER = 4
+export const BITS_PER_STUD = BLOCK / STUDS_PER_METER
+function baseplate(width) {
+  const resolution = 64,
+    studs = 2 * STUDS_PER_METER,
+    n = studs * resolution
+  const pixels = new Uint8Array(n * n * 4)
+  const smooth = T.MathUtils.smoothstep
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / resolution,
+        v = (j + 0.5) / resolution
+      const x = (u % 1) - 0.5,
+        y = (v % 1) - 0.5
+      const edge = Math.max(Math.abs(x), Math.abs(y))
+      const bevel =
+        smooth(edge, 0.275, 0.315) * (1 - smooth(edge, 0.315, 0.345))
+      const light = (Math.abs(x) > Math.abs(y) ? -x : y) * 3
+      const shadow = Math.max(Math.abs(x - 0.032), Math.abs(y + 0.042))
+      const tint =
+        (Math.floor(u / STUDS_PER_METER) + Math.floor(v / STUDS_PER_METER)) % 2
+      const value =
+        151 +
+        8 * tint +
+        12 * (1 - smooth(edge, 0.28, 0.345)) +
+        37 * bevel * light -
+        38 * (1 - smooth(shadow, 0.33, 0.38)) * smooth(edge, 0.3, 0.35)
+      const offset = (j * n + i) * 4
+      pixels[offset] = value
+      pixels[offset + 1] = value + 3
+      pixels[offset + 2] = value + 7
+      pixels[offset + 3] = 255
+    }
+  const map = new T.DataTexture(pixels, n, n)
+  map.colorSpace = T.SRGBColorSpace
+  map.generateMipmaps = true
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.magFilter = T.LinearFilter
+  map.minFilter = T.LinearMipmapLinearFilter
+  map.anisotropy = 4
+  map.repeat.setScalar(width / (studs * BITS_PER_STUD))
+  map.needsUpdate = true
+  return new T.MeshLambertMaterial({ map })
+}
+
 function sky() {
   const material = new T.ShaderMaterial({
     side: T.BackSide,
@@ -98,6 +145,20 @@ export class Daylight extends T.Group {
     this.sky = sky()
     this.add(this.floor, this.sky)
     this.fog = new T.Fog(0xc9e6fb, 20 * BLOCK, 146 * BLOCK)
+  }
+  setBaseplate(enabled) {
+    if (!!enabled === !!this.onPlate) return
+    this.onPlate = !!enabled
+    if (enabled) {
+      this.defaultMaterial = this.floor.material
+      this.defaultName = this.floor.name
+      this.plateMaterial ??= baseplate(this.floor.geometry.parameters.width)
+      this.floor.material = this.plateMaterial
+      this.floor.name = 'Studded baseplate'
+    } else {
+      this.floor.material = this.defaultMaterial
+      this.floor.name = this.defaultName
+    }
   }
   follow(camera) {
     const p = camera.position

@@ -14,8 +14,8 @@ import { HeldItem } from '../src/held-item.js'
 import { brush, group, save, load, blank } from '../src/project.js'
 import { execute } from '../src/commands.js'
 import { geometry, bitCount, bitAt, cutAt } from '../src/mesh.js'
-import { fillCorner, fillRegion, fillError } from '../src/fill.js'
-import { rotateWedge } from '../src/ramp.js'
+import { FillPreview, fillCorner, fillRegion, fillError } from '../src/fill.js'
+import { rotateWedge, orientations, containsPoint } from '../src/ramp.js'
 import { cylinderSpec } from '../src/cylinder.js'
 import { pickShape, rotateCell } from '../src/pick-shape.js'
 import { surfaceHit } from '../src/placement.js'
@@ -89,6 +89,145 @@ test('fill rejects mixed grids, oversized selections, the player and locked targ
   s.setTool(0)
   assert.equal(s.from, null)
   assert.equal(s.history.length, 0)
+})
+test('Fill previews draw the selected slope for both mouse buttons in all 24 orientations', (t) => {
+  const camera = new PerspectiveCamera()
+  camera.position.z = 60
+  camera.updateMatrixWorld()
+  const original = globalThis.document
+  globalThis.document = { createElement: () => ({ style: {} }) }
+  t.after(() => {
+    if (original === undefined) delete globalThis.document
+    else globalThis.document = original
+  })
+  const preview = new FillPreview({ parentElement: { appendChild() {} } })
+  const from = endpoint(0, 0, 4),
+    to = endpoint(8, 4, 4)
+  from.primary.rotation = new Group().quaternion.setFromAxisAngle(
+    new Vector3(0, 1, 0),
+    Math.PI / 2,
+  )
+  from.primary.position = new Vector3()
+  to.primary.position = new Vector3(8, 4, 4)
+  for (let d = 0; d < 24; d++) {
+    const { axis, run } = orientations[d]
+    preview.show(from, to, 4, camera, 'Ramp', d)
+    assert.equal(preview.gridRotation, from.primary.rotation)
+    for (const [line, remove] of [
+      [preview.addBox, false],
+      [preview.removeBox, true],
+    ]) {
+      const hit = fillRegion(from, to, 4, remove, 'Ramp', d)
+      assert.ok(line.visible)
+      assert.deepEqual(line.scale.toArray(), hit.extent)
+      const starts = line.geometry.attributes.instanceStart
+      assert.equal(starts.count, 9)
+      for (const attr of [starts, line.geometry.attributes.instanceEnd]) {
+        for (let i = 0; i < attr.count; i++) {
+          const p = new Vector3()
+            .fromBufferAttribute(attr, i)
+            .multiply(line.scale)
+            .add(line.position)
+          assert.ok(containsPoint(hit.ramp, p.toArray()))
+        }
+      }
+    }
+    preview.show(from, to, 4, camera, 'Repeat', d)
+    const counts = [3, 2, 1]
+    assert.equal(
+      preview.addBox.geometry.attributes.instanceStart.count,
+      9 * counts[axis] * counts[run],
+    )
+    assert.equal(
+      preview.removeBox.geometry.attributes.instanceStart.count,
+      9 * counts[axis] * counts[run],
+    )
+  }
+  preview.show(from, to, 4, camera, 'Block')
+  assert.equal(preview.addBox.geometry, preview.box)
+  assert.equal(preview.removeBox.geometry, preview.box)
+})
+function volume(bits) {
+  const mesh = geometry(bits, true)
+  const pos = mesh.attributes.position
+  const a = new Vector3(),
+    b = new Vector3(),
+    c = new Vector3()
+  let sum = 0
+  for (let i = 0; i < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i)
+    b.fromBufferAttribute(pos, i + 1)
+    c.fromBufferAttribute(pos, i + 2)
+    sum += a.dot(b.cross(c))
+  }
+  mesh.dispose()
+  return Math.round((sum / 6) * 1e5) / 1e5
+}
+test('Ramp spans the entire selection and Repeat restarts at every cell, both carve and undo', () => {
+  for (const shape of ['Ramp', 'Repeat']) {
+    const s = editor({ name: 'Test', groups: [group('Wall')] })
+    s.setTool(11)
+    s.setFillShape(shape)
+    s.fillClick(endpoint(8, 4, 0), true)
+    assert.ok(s.fillClick(endpoint(0, 0, 0), false))
+    assert.equal(s.history.length, 1)
+    const bits = load(save(s.doc)).groups[0].bits
+    assert.equal(volume(bits), 192)
+    const tris = geometry(bits, true).attributes.position.count / 3
+    if (shape === 'Ramp') assert.equal(tris, 8)
+    else assert.ok(tris > 8)
+    assert.equal(bitAt(bits, 8, 4, 0), shape === 'Ramp' ? undefined : s.color)
+    s.fillClick(endpoint(0, 0, 4), false)
+    assert.ok(s.fillClick(endpoint(8, 4, 4), true))
+    assert.equal(bitCount(s.current.bits), 0)
+    s.undo()
+    assert.equal(volume(s.current.bits), 192)
+    s.undo()
+    assert.equal(bitCount(s.current.bits), 0)
+    clearTimeout(s.saveTimer)
+  }
+})
+test('slope fills turn without losing From, preserve existing colors and carve rotated half volumes', () => {
+  const s = editor()
+  s.setTool(11)
+  s.setFillShape('Block')
+  s.fillDirection = 0
+  for (const shape of ['Ramp', 'Repeat']) {
+    s.setFillShape()
+    assert.equal(s.fillShape, shape)
+    for (const axis of [0, 1, 2]) {
+      const a = endpoint(0, 0, 4)
+      s.fillClick(a, true)
+      const expected = rotateWedge(s.fillDirection, axis)
+      s.turnBrush(axis)
+      assert.equal(s.fillDirection, expected)
+      assert.equal(s.from, a)
+      assert.ok(s.fillClick(endpoint(8, 4, 4), true))
+      assert.equal(volume(load(save(s.doc)).groups[0].bits), 4096 - 192)
+      s.undo()
+      s.fillClick(endpoint(0, 0, 0), false)
+      s.fillClick(endpoint(8, 4, 0), false)
+      assert.equal(bitAt(s.current.bits, 0, 0, 0), 0xe1dbd6)
+      assert.equal(s.history.length, 0)
+    }
+  }
+  s.setFillShape()
+  assert.equal(s.fillShape, 'Block')
+  assert.equal(s.canTurn, false)
+  clearTimeout(s.saveTimer)
+})
+test('slope fills protect the player only inside solid volume and respect save limits', () => {
+  const a = endpoint(0, 0, 0),
+    b = endpoint(8, 4, 0)
+  for (const shape of ['Ramp', 'Repeat']) {
+    const hit = fillRegion(a, b, 4, false, shape)
+    assert.match(fillError(hit, new Vector3(1, 1, 1)), /outside/)
+    assert.equal(fillError(hit, new Vector3(11, 7, 1)), undefined)
+  }
+  assert.match(
+    fillError(fillRegion(a, endpoint(1024, 0, 0), 4, false, 'Ramp')),
+    /1,024/,
+  )
 })
 test('temporary Alt previews pipette immediately and preserves brush on sample', () => {
   const s = editor()
@@ -346,6 +485,99 @@ test('the hand follows the center turn on cubes, wedges, corners and clipped cop
       tick(420)
       assert.equal(preview.target, null)
       assert.ok(held.block.quaternion.equals(grip))
+    }
+})
+
+function roundEditor(axis, hollow) {
+  const s = editor()
+  s.fly = true
+  s.setSize(1)
+  s.round = {
+    axis,
+    diameter: 4,
+    length: 3,
+    profile: 2,
+    omit: [[0, 1]],
+    hollow,
+    thickness: 1,
+  }
+  s.setTool(10)
+  const held = new HeldItem()
+  held.resize(1280, 720)
+  s.view = { held, sync() {} }
+  return s
+}
+
+test('solid and hollow brushes animate around each axis, including spins about their length', () => {
+  for (const hollow of [false, true])
+    for (const along of [0, 1, 2])
+      for (const axis of [0, 1, 2]) {
+        const s = roundEditor(along, hollow)
+        const { held } = s.view,
+          preview = held.rotationPreview
+        const original = structuredClone(s.round)
+        const tick = (t) => held.update(s, t, 0, false)
+        tick(0)
+        const start = held.block.geometry
+        s.turnBrush(axis, 0)
+        assert.equal(s.round.axis, axis === along ? along : 3 - axis - along)
+        assert.equal(s.round.hollow, hollow)
+        assert.equal(s.round.thickness, 1)
+        assert.equal(s.round.length, 3)
+        if (axis === along) assert.notDeepEqual(s.round.omit, original.omit)
+        tick(117.5)
+        assert.ok(preview.visible)
+        assert.equal(preview.model.geometry, start)
+        assert.equal(held.block.geometry, start)
+        assert.ok(held.block.quaternion.equals(preview.model.quaternion))
+        assert.ok(
+          Math.abs(held.block.quaternion.w - Math.cos(Math.PI / 8)) < 1e-6,
+        )
+        tick(300)
+        assert.ok(!preview.visible)
+        assert.deepEqual(
+          meshPoints(start, held.block.quaternion),
+          meshPoints(held.brushGeometry(s)),
+        )
+        for (let i = 1; i <= 3; i++) s.turnBrush(axis, 300 * i)
+        tick(1200)
+        assert.deepEqual(s.round, original)
+        assert.equal(s.history.length, 0)
+      }
+})
+
+test('rotated cylinder and pipe masks drive the next placement and carve even before the animation ends', () => {
+  for (const hollow of [false, true])
+    for (const [axis, [along, omit]] of [
+      [2, [0, 2]],
+      [1, [2, 0]],
+      [0, [0, 1]],
+    ].entries()) {
+      const s = roundEditor(1, hollow)
+      const root = new Group(),
+        mesh = new Mesh(geometry(s.current.bits))
+      root.add(mesh)
+      mesh.userData.index = 0
+      root.updateMatrixWorld()
+      const ray = new Raycaster(new Vector3(8, 30, 8), new Vector3(0, -1, 0))
+      s.turnBrush(axis, 0)
+      const hit = surfaceHit(ray, [root], { visible: false }, s, 0)
+      const spec = cylinderSpec(1, 4, along, 2, 3, [omit], hollow ? 1 : 0)
+      assert.deepEqual(hit.target.cylinder, spec)
+      assert.ok(s.edit(hit, 0, false))
+      const expected = brush(
+        blank().groups[0].bits,
+        hit.base,
+        1,
+        s.color,
+        'Place',
+        null,
+        { extent: spec.dims, cylinder: spec },
+      )
+      assert.deepEqual(s.current.bits, expected)
+      assert.ok(s.edit(hit, 1, false))
+      assert.deepEqual(s.current.bits, blank().groups[0].bits)
+      clearTimeout(s.saveTimer)
     }
 })
 

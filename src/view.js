@@ -534,6 +534,7 @@ export class View {
     }
     this.daylight.visible = !clean
     this.scene.fog = clean ? null : this.daylight.fog
+    this.daylight.setBaseplate(s.baseplate)
     this.daylight.follow(cam)
     this.faceGrid.visible = false
     this.region.hide()
@@ -547,7 +548,7 @@ export class View {
       !s.fly &&
       !this.hover
     )
-      this.region.show(s.from, null, s.size, cam)
+      this.region.show(s.from, null, s.size, cam, s.fillShape, s.fillDirection)
     if (s.fly && (this.aimed || s.fill || s.sampling) && !clean) this.preview()
     if (!s.fly && !clean && this.hover && !this.transforming)
       this.preview(this.hover)
@@ -560,7 +561,11 @@ export class View {
     if (!clean) {
       this.held.alignBrush(
         inv,
-        this.cursor.visible ? this.cursor.quaternion : null,
+        this.region.visible
+          ? this.region.gridRotation
+          : this.cursor.visible
+            ? this.cursor.quaternion
+            : null,
       )
       this.held.draw(this.renderer)
     }
@@ -650,7 +655,14 @@ export class View {
     )
       return
     if (s.fill && !s.sampling) {
-      this.region.show(s.from, this.fillTarget(e), s.size, this.cam)
+      this.region.show(
+        s.from,
+        this.fillTarget(e),
+        s.size,
+        this.cam,
+        s.fillShape,
+        s.fillDirection,
+      )
       return
     }
     const tool = s.sampling ? 3 : this.pressed ? this.pressed.tool : s.tool
@@ -1109,9 +1121,10 @@ export class View {
         s.setTool(11)
       }
       if (k === 'KeyV') s.setTool(10)
+      if (k === 'KeyP' && s.fill && !s.editor.enabled && !s.sampling)
+        s.setFillShape()
       if (s.cylinder && !s.editor.enabled) {
-        const { diameter, profile, axis, length } = s.round
-        if (k === 'KeyR') s.setRound({ axis: (axis + 1) % 3 })
+        const { diameter, profile, length } = s.round
         if (k === 'KeyP')
           s.setRound({ profile: (profile + 1) % profiles.length })
         if (k === 'Comma' || k === 'Period')

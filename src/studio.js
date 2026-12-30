@@ -1,6 +1,6 @@
 import { pickShape, rotateCell, sampleCell } from './pick-shape.js'
-import { fillRegion, fillError } from './fill.js'
-import { maxThickness, resolvedRound } from './cylinder.js'
+import { fillRegion, fillError, fillShapes } from './fill.js'
+import { maxThickness, orientSection, resolvedRound } from './cylinder.js'
 import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
 import { Vector3 } from 'three'
@@ -57,6 +57,9 @@ export class Studio {
   active = 0
   tool = 0
   fill = false
+  fillShape = 'Block'
+  fillDirection = 0
+  baseplate = false
   sampling = false
   from = null
   fragment = null
@@ -105,6 +108,7 @@ export class Studio {
       this.color = 0xd5cfbf
     }
     try {
+      this.baseplate = localStorage.getItem('voxel.ground') === 'baseplate'
       const settings = JSON.parse(localStorage.getItem('voxel.mouse') || '{}')
       if (Number.isFinite(settings?.sensitivity))
         this.sensitivity = Math.min(2, Math.max(0.2, settings.sensitivity))
@@ -120,6 +124,16 @@ export class Studio {
     }
     this.doc ??= portrait ? load(portrait) : shrine()
     this.active = initialGroup(this.doc)
+  }
+  toggleGround() {
+    this.baseplate = !this.baseplate
+    try {
+      localStorage.setItem(
+        'voxel.ground',
+        this.baseplate ? 'baseplate' : 'grass',
+      )
+    } catch {}
+    this.refresh()
   }
   mouseSettings(sensitivity, invertY) {
     this.sensitivity = sensitivity
@@ -249,11 +263,21 @@ export class Studio {
     }
     this.change({ ...this.doc, groups })
   }
+  get fillSlope() {
+    return (
+      this.fill && (this.fillShape === 'Ramp' || this.fillShape === 'Repeat')
+    )
+  }
+  setFillShape(shape) {
+    this.fillShape =
+      shape ??
+      fillShapes[(fillShapes.indexOf(this.fillShape) + 1) % fillShapes.length]
+    this.refresh()
+  }
   get canTurn() {
     return (
       this.tool === 0 &&
-      !this.fill &&
-      !this.cylinder &&
+      (!this.fill || this.fillSlope) &&
       !this.sampling &&
       !this.editor?.enabled
     )
@@ -262,7 +286,15 @@ export class Studio {
     if (!this.canTurn) return
     const held = this.view?.held
     const before = held?.brushGeometry(this)
-    if (this.slope) this.direction = rotateWedge(this.direction, axis)
+    if (this.cylinder) {
+      const { axis: along, diameter, omit } = this.round
+      const rotation = [0, 0, 0]
+      rotation[axis] = 90
+      Object.assign(this.round, orientSection(along, diameter, omit, rotation))
+      if (this.view) this.view.pressed = null
+    } else if (this.fillSlope)
+      this.fillDirection = rotateWedge(this.fillDirection ?? 0, axis)
+    else if (this.slope) this.direction = rotateWedge(this.direction, axis)
     else if (this.fragment)
       this.fragment = rotateCell(this.fragment, this.size, axis)
     held?.rotationPreview.turn(before, held.brushGeometry(this), axis, now)
@@ -330,7 +362,14 @@ export class Studio {
       this.refresh()
       return
     }
-    const region = fillRegion(this.from, to, this.size, remove)
+    const region = fillRegion(
+      this.from,
+      to,
+      this.size,
+      remove,
+      this.fillShape,
+      this.fillDirection,
+    )
     const error = fillError(region, !remove && this.fly ? eye : null)
     if (error) return this.toast(error)
     const changed = this.edit(region, remove ? 1 : 0, false)
@@ -546,7 +585,11 @@ export class Studio {
             keepOccupied: true,
           }
         : hit.extent
-          ? { extent: hit.extent, keepOccupied: true }
+          ? {
+              extent: hit.extent,
+              keepOccupied: true,
+              direction: hit.tileDirection,
+            }
           : tool <= 1 && hit.cylinder
             ? {
                 extent: hit.cylinder.dims,

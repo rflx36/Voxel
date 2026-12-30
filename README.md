@@ -12,7 +12,7 @@ In flight with Place or Carve selected, **left-click places** and **right-click 
 
 **Hold C** with Place or Carve in flight to slide the brush across the targeted face in one-bit steps. The grid follows the surface, including rotated faces. Brighter lines mark every fourth bit. The brush stays the same size and cuts start at the surface. Release C to resume brush-sized snapping. **B** opens the palette in flight.
 
-Aim at an exposed voxel face or the grass within 24 blocks. Empty sky and the distant horizon cannot accept blocks. If the active group's grid is incompatible with the ground, the first ground placement creates an aligned group. Exit focus with F to allow that new group. The grass is a fixed building surface. It receives shadows and stays out of project data, triangle counts and exports. Moving or rotating an existing group is still unrestricted.
+Aim at an exposed voxel face or the ground within 24 blocks. Empty sky and the distant horizon cannot accept blocks. If the active group's grid is incompatible with the ground, the first ground placement creates an aligned group. Exit focus with F to allow that new group. Use the layers button under the top-right compass to switch between grass and a studded baseplate. The editor remembers the ground locally. **4 studs = 1 meter = 16 bits**. A 4-bit brush spans one stud. Both styles use the same flat building surface. It receives shadows and stays out of project data, triangle counts and exports. Moving or rotating an existing group is still unrestricted.
 
 In flight, the lower-right hand holds the current block, pickaxe, brush or eyedropper. The held block shows the current brush size and checker pattern or selected color. Breaking swings the pickaxe and placing lifts the block without changing your active tool. Press **H** to toggle the hand. It stays out of exports and hides while using the free cursor.
 
@@ -20,7 +20,7 @@ In flight, the lower-right hand holds the current block, pickaxe, brush or eyedr
 
 **Middle-click** copies the brush without changing your color. It works on cubes, wedges, corner wedges and cylinders, including pipe walls. New placements retain their brush size and cylinder cut grid in editable files. Older merged surfaces may have lost their original brush settings. Voxel uses surviving shape boundaries or estimates the largest aligned solid cube. Manual mesh faces have no voxel brush.
 
-**Backtick** (the key below Esc) equips Fill. Click either button to mark **From**, then aim at **To** on the same group grid. Left-click adds cubes to empty space in the mint outline. Right-click removes occupied bits in the pink outline. On grass only placement is available. Counts are in brush-sized cells along X, Y and Z, including both endpoints. Each operation is one undo step and leaves Fill equipped. Esc cancels the pending selection. Changing tools or size clears it. In free cursor mode, right-drag still orbits and middle-drag still pans.
+**Backtick** (the key below Esc) equips Fill. Click either button to mark **From**, then aim at **To** on the same group grid. Choose **Block** for a box, **Ramp** for a single continuous incline across the selection, or **Repeat** for one slope per brush-sized cell. Press **P** to cycle these choices and **X / R / Z** to turn either slope. Left-click fills empty space inside the mint shape. Right-click cuts the pink shape. On bare ground only placement is available. Counts are in brush-sized cells along X, Y and Z, including both endpoints. Each operation is one undo step and leaves Fill equipped. Esc cancels the pending selection. Changing tools or size clears it. In free cursor mode, right-drag still orbits and middle-drag still pans.
 
 Choose the project name in the header to rename the scene, start with one block, open a .voxel file or load the sample. The editor autosaves one workspace per browser storage location. Download a .voxel file before starting another project or switching between localhost and the offline file.
 
@@ -38,14 +38,15 @@ Choose the project name in the header to rename the scene, start with one block,
 | 1 / 2 / 3 | Place cube / carve / paint |
 | 9 / 0 | Place a slope / corner wedge |
 | V | Select circle / cylinder |
-| R / P with cylinder | Cycle axis / profile |
+| P with cylinder | Cycle profile |
 | Comma / period | Decrease / increase diameter |
 | Semicolon / apostrophe | Shorten / lengthen cylinder |
-| X / R / Z | Rotate a wedge 90° about local X / Y / Z |
+| X / R / Z | Turn the held shape or slope fill 90° about local X / Y / Z |
 | Hold Shift with a wedge | Place separately for this click |
 | 4 or Alt + left-click | Sample a bit color |
 | Middle-click | Copy voxel shape and brush settings |
-| Backtick | Fill or remove a rectangular volume |
+| Backtick | Select Fill for placement or removal |
+| P with Fill | Cycle Block, Ramp and Repeat |
 | Hold C in flight with Place or Carve | Show the face grid and snap the brush in 1-bit steps |
 | B or C with a free cursor | Open the palette and hex field |
 | Left / right bracket | Halve / double brush size |
@@ -76,7 +77,7 @@ Press **V**. In free cursor mode, click the profile name above the hotbar. Set a
 
 Enable **Hollow** for an open pipe or ring. Set **Wall** with the slider or use **− / +** to change it one bit at a time. The inner diameter is the outer diameter minus twice the wall thickness. A 6-bit pipe with 1-bit walls has a 4-bit opening. Wall thickness stays in bits as you resize. The picker keeps at least 1 bit open and increases a 2-bit diameter to 3 when needed. The cut grid, placement outline, held brush and right-click carving all follow the ring.
 
-**Q / E** scale each cell and the length step together. A 3×3 profile at 2 bits spans 6 bits. Length 1 makes a disk. Raise **L** up to 16 steps for a cylinder. **R** changes its axis. Aim at a matching cap to extend a pipe in the same group. Hold Shift to bypass cap alignment. Right-click in flight to cut a matching profile. Select **2** for individual square cuts. Check the merged triangles in **Clay + Wire**.
+**Q / E** scale each cell and the length step together. A 3×3 profile at 2 bits spans 6 bits. Length 1 makes a disk. Raise **L** up to 16 steps for a cylinder. **X / R / Z** rotate the cylinder or pipe around X, Y and Z respectively. The hand and center preview animate together. R spins an upright cylinder in place, including its cut grid. Click the axis beside the length to cycle axes. Aim at a matching cap to extend a pipe in the same group. Hold Shift to bypass cap alignment. Right-click in flight to cut a matching profile. Select **2** for individual square cuts. Check the merged triangles in **Clay + Wire**.
 
 ## Building and transforms
 

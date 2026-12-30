@@ -34,6 +34,8 @@ import {
   CircleHelp,
   RotateCcw,
 } from 'lucide-react'
+import { fillShapes } from './fill.js'
+import { BITS_PER_STUD, STUDS_PER_METER } from './daylight.js'
 import { orientations } from './ramp.js'
 import { CHECKER, modeNames as modes } from './checker.js'
 import { Studio, tools, colorHex } from './studio.js'
@@ -457,6 +459,17 @@ function Compass() {
           <Grid3X3 />
         </Button>
         <Button
+          tip={
+            s.baseplate
+              ? 'Switch to grass'
+              : 'Switch to studded baseplate (4 studs = 1 m)'
+          }
+          aria-pressed={s.baseplate}
+          onClick={() => s.toggleGround()}
+        >
+          <Layers />
+        </Button>
+        <Button
           tip="Fullscreen"
           onClick={async () => {
             try {
@@ -470,6 +483,14 @@ function Compass() {
           {full ? <Minimize /> : <Maximize />}
         </Button>
       </div>
+      {s.baseplate && (
+        <span
+          className="plateScale panel"
+          title={BITS_PER_STUD + ' bits per stud'}
+        >
+          {STUDS_PER_METER} studs = 1 m
+        </span>
+      )}
     </section>
   )
 }
@@ -542,18 +563,25 @@ function ColorPicker() {
   )
 }
 function BrushTurns() {
-  const name = s.fragment
-    ? 'copied cell'
-    : s.corner
-      ? 'corner wedge'
-      : s.slope
-        ? 'slope'
-        : 'cube'
-  const { axis, sign, run, way } = orientations[s.direction]
+  const name = s.fillSlope
+    ? 'slope fill'
+    : s.cylinder
+      ? s.round.hollow
+        ? 'pipe'
+        : 'cylinder'
+      : s.fragment
+        ? 'copied cell'
+        : s.corner
+          ? 'corner wedge'
+          : s.slope
+            ? 'slope'
+            : 'cube'
+  const { axis, sign, run, way } =
+    orientations[s.fillSlope ? s.fillDirection : s.direction]
   const label = (i, dir) => (dir > 0 ? '+' : '−') + 'XYZ'[i]
   return (
     <div className="slopeTurns">
-      {s.slope && (
+      {(s.slope || s.fillSlope) && (
         <span title="Stack direction / downhill direction">
           {label(axis, sign)} / {label(run, way)}
         </span>
@@ -584,7 +612,29 @@ function Bar() {
           {s.sampling ? (
             <strong>Eyedropper</strong>
           ) : s.fill ? (
-            <strong>Fill · {s.from ? 'To' : 'From'}</strong>
+            <>
+              <strong>
+                Fill · {s.from ? 'To' : 'From'} <kbd>P</kbd>
+              </strong>
+              <div className="fillShapes" role="group" aria-label="Fill shape">
+                {fillShapes.map((shape, i) => (
+                  <button
+                    key={shape}
+                    aria-pressed={s.fillShape === shape}
+                    title={
+                      [
+                        'Solid block',
+                        'One continuous slope',
+                        'One slope per brush cell',
+                      ][i] + ' (P)'
+                    }
+                    onClick={() => s.setFillShape(shape)}
+                  >
+                    {shape}
+                  </button>
+                ))}
+              </div>
+            </>
           ) : s.cylinder ? (
             <CylinderControls s={s} />
           ) : (
@@ -645,7 +695,13 @@ function Bar() {
                     >
                       <Box />
                       {n}
-                      <small>{2 ** i}³</small>
+                      <small>
+                        {s.baseplate
+                          ? 2 ** i / BITS_PER_STUD +
+                            ' stud' +
+                            (2 ** i === BITS_PER_STUD ? '' : 's')
+                          : 2 ** i + '³'}
+                      </small>
                       {s.size === 2 ** i && <Check />}
                     </button>
                   ))}
@@ -785,7 +841,7 @@ function Help() {
     ['Zoom', 'Wheel'],
     ['Switch tools', '1 – 0'],
     ['Slope / corner wedge', '9 / 0'],
-    ['Cylinder / cycle axis', 'V / R'],
+    ['Cylinder / hollow pipe', 'V'],
     ['Cylinder profile', 'P'],
     ['Cylinder diameter', ', / .'],
     ['Cylinder length', "; / '"],
@@ -801,6 +857,7 @@ function Help() {
     ['Preview / sample color', 'Hold Alt / Alt + LMB'],
     ['Copy current bit cell without color', 'Middle click'],
     ['Fill tool / cancel selection', 'Backtick / Esc'],
+    ['Cycle Fill shape', 'P'],
     ['From corner', 'Left or right click'],
     ['To corner · fill / remove', 'Left / right click'],
     ['Reverse flight mouse Y', 'Y'],
@@ -874,25 +931,32 @@ function Help() {
           current color. Press 1 or change brush size to clear the copy.
         </p>
         <p>
-          Press backtick for Fill. Either button marks From. Left-click fills
-          empty cells inside the mint box. Right-click clears the pink box. Esc
-          cancels. Dimensions count brush-sized cells, including both endpoints.
+          Press backtick for Fill. P cycles Block, Ramp and Repeat. Ramp makes
+          one continuous slope. Repeat puts a slope in every brush cell. Turn
+          either slope with X, R or Z. Either mouse button marks From.
+          Left-click fills empty space inside the mint outline. Right-click
+          carves the pink shape. Esc cancels. Both endpoints count toward the
+          dimensions.
         </p>
         <p>
-          Press V for cylinders. Open the profile above the hotbar to choose a
-          2–24 cell diameter and cut out cells. High switches from 8 to 16 sides
-          at 6 bits across. Turn on Hollow to make a pipe. Set Wall in bits. Q
-          and E scale the diameter and length. Stack on a matching cap to extend
-          it. Hold Shift to bypass centering. Right-click in flight to carve the
-          held shape, including its rotation and cut cells. Select 2 for square
-          cuts.
+          Press V for cylinders and pipes. X, R and Z turn them around X, Y and
+          Z, including cut cells. Click the length axis to cycle it. Open the
+          profile above the hotbar to choose a 2–24 cell diameter and cut out
+          cells. High switches from 8 to 16 sides at 6 bits across. Turn on
+          Hollow to make a pipe. Set Wall in bits. Q and E scale the diameter
+          and length. Stack on a matching cap to extend it. Hold Shift to bypass
+          centering. Right-click in flight to carve the held shape, including
+          its rotation and cut cells. Select 2 for square cuts.
         </p>
         <p>
+          Switch between grass and the studded baseplate near the top-right
+          compass. A block spans 1 meter or 4 studs. Each stud spans 4 bits.
           Each block holds 16 × 16 × 16 bits. Q halves brush size and movement
           speed. E doubles both. With Place or Carve in flight, left-click to
-          build on grass or a voxel face. Right-click to destroy. If the browser
-          can’t capture the mouse, move to the viewport edge to keep turning.
-          Move inward to stop. Tab releases the cursor for menus and orbiting.
+          build on the ground or a voxel face. Right-click to destroy. If the
+          browser can’t capture the mouse, move to the viewport edge to keep
+          turning. Move inward to stop. Tab releases the cursor for menus and
+          orbiting.
         </p>
         <p>
           In free cursor mode, choose Vertex, Edge or Face. Shift-click adds to

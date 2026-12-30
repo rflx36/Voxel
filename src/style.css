@@ -401,6 +401,13 @@ button.panel:hover:not(:disabled) {
 .compass .row button {
   padding: 7px;
 }
+.plateScale {
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 7px;
+  pointer-events: none;
+}
 .compass svg {
   width: 16px;
   height: 16px;
@@ -556,6 +563,32 @@ button.panel:hover:not(:disabled) {
   font-size: 12px;
   padding: 7px 8px;
   gap: 7px;
+}
+.fillShapes {
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 7px;
+  background: #111119aa;
+}
+.settings .fillShapes button {
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+.settings .fillShapes button[aria-pressed='true'] {
+  color: var(--rose);
+  background: #503441;
+}
+@media (max-width: 550px) {
+  .settings:has(.fillShapes) > strong,
+  .settings:has(.fillShapes) .sizeStep,
+  .settings:has(.fillShapes) .relative > button svg {
+    display: none;
+  }
+  .settings .fillShapes button {
+    padding-inline: 4px;
+  }
 }
 .slopeTurns {
   display: flex;
@@ -1550,6 +1583,16 @@ input[type='color'] {
   .settings:has(.roundPicker) .brushLabel {
     max-width: 45px;
   }
+  .settings:has(.roundPicker) .sizeStep,
+  .settings:has(.roundPicker) .relative > button svg:first-child {
+    display: none;
+  }
+  .settings:has(.roundPicker) .cylLength button,
+  .settings:has(.roundPicker) > button,
+  .settings:has(.roundPicker) .relative > button {
+    padding-inline: 4px;
+    gap: 2px;
+  }
   .roundPicker svg:first-child {
     display: none;
   }
@@ -1579,7 +1622,8 @@ input[type='color'] {
   .cutPane {
     width: 120px;
   }
-  .settings:has(.roundPicker) .sizeStep {
+  .settings:has(.roundPicker) .relative > button svg,
+  .settings:has(.roundPicker) > i {
     display: none;
   }
 }

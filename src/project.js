@@ -100,7 +100,8 @@ export function brush(
         }
         const shape = fragment ? 1 : piece ? coverage(piece, x, y, z) : 0
         // The bounding box outside the polygon is not part of the brush.
-        if (piece && !shape && (carving || round)) continue
+        if (piece && !shape && (carving || round || region?.keepOccupied))
+          continue
         const wall = round?.thickness ? pipeAt(piece, x, y, z) : undefined
         if (wall === null) continue
         if (region?.keepOccupied && !carving && old !== EMPTY) continue

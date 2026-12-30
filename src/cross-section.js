@@ -70,7 +70,11 @@ export function sectionMesh(round) {
   const scale = [1, 1, 1]
   scale[axis] = length
   mesh.scale(...scale)
-  mesh.center()
+  // Keep the rotation axis at the original cap center even when a cut
+  // removes an entire side of the cylinder.
+  const center = [diameter / 2, diameter / 2, diameter / 2]
+  center[axis] = length / 2
+  mesh.translate(-center[0], -center[1], -center[2])
   return mesh
 }
 export function sectionPreview(

@@ -87,7 +87,8 @@ In **Mesh groups**, choose **+** beside Delete to save the selected group with i
 - Aim the root anchor and left-click to place. For flush placement, set the anchor on the contact face before saving. A centered anchor can embed half of a part in the ground.
 - **X / R / Z** rotate 90° about the anchor. **L** toggles between the saved orientation and aligning the up axis to the surface normal.
 - **O** cycles **Block overlap** (default), **Fill empty** and **Replace**. Green means the stamp can be placed. Red means it is blocked. The overlap modes apply to the live voxel layers of the preset root and destination. Custom triangles and separate child groups retain their geometry.
-- On a model the group under the cursor receives the root geometry. On the ground the selected group receives it. The target keeps its pivot. Children keep their own anchors, rotations and nesting. Grid turns preserve exact cuts. Tilted voxel grids are converted to clipped bits. **Ctrl Z** undoes the whole placement.
+- A new child group receives its first preset even when you aim at the parent’s surface. The child stays under its parent and adopts the preset’s anchor at the placement point. A fresh top-level group also adopts the preset’s anchor on the ground.
+- For later placements, the group under the cursor receives the root geometry. On the ground the selected group receives it. The target keeps its pivot. Children keep their own anchors, rotations and nesting. Grid turns preserve exact cuts. Tilted voxel grids are converted to clipped bits. **Ctrl Z** undoes the whole placement.
 
 ## Slopes and previews
 

@@ -1,5 +1,5 @@
 import { Quaternion, Vector3, Matrix4 } from 'three'
-import { hierarchy, worldPose, vec, quat, degrees } from './hierarchy.js'
+import { hierarchy, worldPose, relativePose, vec, quat, degrees } from './hierarchy.js'
 import { groupCells, hasGeometry, liveBits, save, load } from './project.js'
 import { bitAt, key, unpack, EMPTY, subIndex, geometry } from './mesh.js'
 import { readSurface, validSurface } from './surface.js'
@@ -46,6 +46,17 @@ for (const { q, steps } of orientations)
       orientations.push({ q: next, steps: [...steps, i] })
   }
 
+// Preserve custom pivots and empty joints that already have descendants.
+export function freshPresetGroup(groups, index) {
+  const g = groups[index]
+  return (
+    !g.bits.size &&
+    !g.surface &&
+    !groups.some((child) => child.parent === index) &&
+    ![...g.rotation, ...g.position, ...g.pivot].some(Boolean)
+  )
+}
+
 export function poseFor(groups, preset, hit, turns, align) {
   const target = groups[hit.index],
     frame = worldPose(groups, hit.index)
@@ -55,15 +66,9 @@ export function poseFor(groups, preset, hit, turns, align) {
     worldRotation.premultiply(
       new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), hit.normal),
     )
-  // A brand-new ground group can adopt the original grid intact. This
-  // also lets the user save a variation with the same hinge and cuts.
   if (
-    hit.onGround &&
-    target.parent == null &&
-    !target.bits.size &&
-    !target.surface &&
-    !groups.some((g) => g.parent === hit.index) &&
-    ![...target.rotation, ...target.position, ...target.pivot].some(Boolean)
+    (hit.onGround || target.parent != null) &&
+    freshPresetGroup(groups, hit.index)
   ) {
     return {
       index: hit.index,
@@ -297,8 +302,11 @@ export function placePreset(groups, preset, pose, policy, commit = true) {
       ...root,
       name: target.name,
       locked: target.locked,
-      position: pose.world.toArray(),
-      rotation: degrees(pose.worldRotation.clone()),
+      parent: target.parent,
+      ...relativePose(groups, target.parent, {
+        position: pose.world.toArray(),
+        rotation: degrees(pose.worldRotation.clone()),
+      }),
     }
     for (const g of children)
       next.push({

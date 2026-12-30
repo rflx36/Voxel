@@ -201,7 +201,7 @@ test('Ground uses active group and picking an existing surface chooses its owner
     o.position.set(i * 3, 1, 0)
     o.updateMatrixWorld()
   })
-  const s = { presetMode: true, active: 0 }
+  const s = { presetMode: true, active: 0, groups: [block(), block()] }
   const pick = (x) =>
     surfaceHit(
       new Raycaster(new Vector3(x, 10, 0), new Vector3(0, -1, 0)),
@@ -267,6 +267,70 @@ test('First stamp on an empty ground group preserves the preset grid for variati
   assert.equal(result[1].parent, 0)
   assert.equal(bitCount(result[0].bits), 8)
   assert.equal(openSnapshot(snapshot(result, 0)).groups.length, 2)
+})
+
+test('First stamp in a new child uses the preset hinge on the ground and on a parent face', () => {
+  const groups = [
+    { ...group('Base'), position: [12, 1, 3], rotation: [12, 31, 0] },
+    { ...block(), parent: 0, position: [3, 5, -2], rotation: [0, 20, 35] },
+    { ...group('Door'), parent: 1 },
+  ]
+  const root = { ...block(), pivot: [0.5, 1, 2], rotation: [0, 37, 0] }
+  const handle = { ...block(), parent: 0, position: [1, 2, 3] }
+  const preset = presetOf(root, handle)
+  const floor = new Mesh(new PlaneGeometry(100, 100))
+  floor.rotation.x = -Math.PI / 2
+  floor.updateMatrixWorld()
+  const objects = groups.map(() => new Group())
+  const face = new Mesh(new BoxGeometry())
+  face.position.set(4, 2, 0)
+  face.userData.index = 1
+  objects[0].add(new Mesh())
+  objects[1].add(face)
+  objects[2].add(new Mesh())
+  objects[1].updateMatrixWorld()
+  const pick = (x, scene) =>
+    surfaceHit(
+      new Raycaster(new Vector3(x, 10, 0), new Vector3(0, -1, 0)),
+      objects,
+      floor,
+      { active: 2, groups: scene, presetMode: true },
+      0,
+    )
+  for (const x of [7.25, 4]) {
+    const contact = pick(x, groups)
+    assert.equal(contact.index, 2)
+    const pose = poseFor(groups, preset, contact, turn(2), false)
+    assert.equal(pose.first, true)
+    const placed = placePreset(groups, preset, pose, 0)
+    assert.equal(placed[1], groups[1])
+    const result = roundTrip(placed)
+    assert.equal(result[2].name, 'Door')
+    assert.equal(result[2].parent, 1)
+    assert.equal(result[3].parent, 2)
+    near(result[2].pivot, root.pivot)
+    near(worldPose(result, 2).position, contact.world.toArray())
+    const rotation = turn(2).multiply(quat(root))
+    assert.ok(quat(worldPose(result, 2)).angleTo(rotation) < 1e-6)
+    const end = vec(handle.position).applyQuaternion(rotation).add(contact.world)
+    near(worldPose(result, 3).position, end.toArray())
+    assert.equal(pick(4, result).index, 1)
+    const again = poseFor(result, preset, pick(12, result), turn(2), false)
+    assert.ok(!again.first)
+    const merged = placePreset(result, preset, again, 2)
+    near(merged[2].pivot, root.pivot)
+    near(worldPose(merged, 2).position, contact.world.toArray())
+  }
+})
+
+test('An empty child with a custom anchor keeps it when stamped', () => {
+  const groups = [block(), { ...group('Joint', new Map(), [1, 0, 2]), parent: 0 }]
+  const preset = presetOf(block())
+  const contact = { ...hit(5, 0, 6), index: 1, onGround: true }
+  const pose = poseFor(groups, preset, contact, new Quaternion(), false)
+  const placed = placePreset(groups, preset, pose, 0)
+  near(placed[1].pivot, groups[1].pivot)
+  near(placed[1].position, groups[1].position)
 })
 
 test('Fast checks agree with placement for all three policies, odd offsets and packed cells', () => {

@@ -2,6 +2,7 @@ import { Vector3, Quaternion, Matrix4 } from 'three'
 import { pickedPaint } from './paint.js'
 import { inBranch, worldPose, relativePose } from './hierarchy.js'
 import { liveBits } from './project.js'
+import { freshPresetGroup } from './presets.js'
 import {
   isCylinder,
   cylinderSpec,
@@ -107,7 +108,10 @@ export function surfaceHit(
   if (ruler?.blocks(raycaster, (onGround ? ground : hit).distance)) return
 
   if (s.presetMode && tool === 0) {
-    const index = onGround ? s.active : hit.object.userData.index
+    // The surface locates the first stamp, but a fresh child owns it.
+    const newChild =
+      s.groups[s.active].parent != null && freshPresetGroup(s.groups, s.active)
+    const index = onGround || newChild ? s.active : hit.object.userData.index
     return {
       index,
       onGround: !!onGround,

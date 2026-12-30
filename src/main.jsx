@@ -462,7 +462,7 @@ function Compass() {
           tip={
             s.baseplate
               ? 'Switch to grass'
-              : 'Switch to studded baseplate (4 studs = 1 m)'
+              : 'Switch to checker baseplate (4 studs = 1 m)'
           }
           aria-pressed={s.baseplate}
           onClick={() => s.toggleGround()}
@@ -949,14 +949,14 @@ function Help() {
           its rotation and cut cells. Select 2 for square cuts.
         </p>
         <p>
-          Switch between grass and the studded baseplate near the top-right
-          compass. A block spans 1 meter or 4 studs. Each stud spans 4 bits.
-          Each block holds 16 × 16 × 16 bits. Q halves brush size and movement
-          speed. E doubles both. With Place or Carve in flight, left-click to
-          build on the ground or a voxel face. Right-click to destroy. If the
-          browser can’t capture the mouse, move to the viewport edge to keep
-          turning. Move inward to stop. Tab releases the cursor for menus and
-          orbiting.
+          Switch between grass and the checker baseplate near the top-right
+          compass. Each large tile spans 1 meter. The 4 × 4 grid inside marks
+          individual studs of 4 bits each. Each block holds 16 × 16 × 16 bits. Q
+          halves brush size and movement speed. E doubles both. With Place or
+          Carve in flight, left-click to build on the ground or a voxel face.
+          Right-click to destroy. If the browser can’t capture the mouse, move
+          to the viewport edge to keep turning. Move inward to stop. Tab
+          releases the cursor for menus and orbiting.
         </p>
         <p>
           In free cursor mode, choose Vertex, Edge or Face. Shift-click adds to

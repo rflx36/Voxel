@@ -55,6 +55,27 @@ function matchingCap(bits, cell, axis, params) {
         return cut
     }
 }
+function startsOnSurface(s, objects) {
+  return (
+    !s.current.bits.size &&
+    objects[s.active].visible &&
+    !s.groups.some((g) => g.parent === s.active)
+  )
+}
+
+// Picking and the baseplate use the same mesh frame, including parent
+// transforms and pivot offsets. Tilted groups need a fresh world grid.
+export function groundFrame(s, objects, empty = startsOnSurface(s, objects)) {
+  if (empty) return identity
+  const frame = objects[s.active].children[0].matrixWorld
+  const m = frame.elements
+  const level = [1, 5, 9].some((i) => Math.abs(m[i]) > 1 - 1e-10)
+  const height = m[13]
+  if (level && Math.abs(height - Math.round(height / BLOCK) * BLOCK) <= epsilon)
+    return frame
+  return null
+}
+
 // The visible terrain is the only valid non-model target. A grazing ray
 // toward the horizon cannot create a distant, apparently floating block.
 export function surfaceHit(
@@ -81,32 +102,21 @@ export function surfaceHit(
   if (onGround && (tool !== 0 || ground.distance > 24 * BLOCK)) return
   if (!onGround && !hit) return
 
-  const empty =
-    tool === 0 &&
-    !s.current.bits.size &&
-    objects[s.active].visible &&
-    !s.groups.some((g) => g.parent === s.active)
+  const empty = tool === 0 && startsOnSurface(s, objects)
   const index = empty || onGround ? s.active : hit.object.userData.index
   const group = s.groups[index]
   if (!objects[index].visible) return
   const world = onGround ? ground.point.setY(0) : hit.point
   let frame = objects[index].children[0].matrixWorld
   let newGroup = false
-  if (empty) frame = onGround ? identity : hit.object.matrixWorld
-
-  // A tilted or vertically offset grid would leave full blocks straddling
-  // two brush cells. Use a ground-aligned grid for the entire block.
-  if (onGround && !empty) {
-    const inv = frame.clone().invert()
-    const axis = unitAxis(up.clone().transformDirection(inv))
-    const d =
-      axis < 0 ? Infinity : world.clone().applyMatrix4(inv).getComponent(axis)
-    if (axis < 0 || Math.abs(d - Math.round(d / BLOCK) * BLOCK) > epsilon) {
+  if (onGround) {
+    frame = groundFrame(s, objects, empty)
+    if (!frame) {
       if (s.focused) return
       frame = identity
       newGroup = true
     }
-  }
+  } else if (empty) frame = hit.object.matrixWorld
   const inverse = frame.clone().invert()
   const support = onGround ? null : s.groups[hit.object.userData.index]
   const supportBits = support ? liveBits(support) : null

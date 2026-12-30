@@ -56,39 +56,30 @@ function grass() {
   return floor
 }
 
-// One exported meter spans a block. Render the studs on the existing
-// y=0 plane so aiming and snapping stay exact, including at long distances.
+// A two-meter repeat puts each dark boundary on a block edge. The
+// lighter subdivisions mark individual studs without changing the floor.
 export const STUDS_PER_METER = 4
 export const BITS_PER_STUD = BLOCK / STUDS_PER_METER
 function baseplate(width) {
   const resolution = 64,
-    studs = 2 * STUDS_PER_METER,
-    n = studs * resolution
+    block = resolution * STUDS_PER_METER,
+    n = 2 * block
   const pixels = new Uint8Array(n * n * 4)
-  const smooth = T.MathUtils.smoothstep
+  const edge = (v, period) => Math.min(v % period, period - (v % period))
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      const u = (i + 0.5) / resolution,
-        v = (j + 0.5) / resolution
-      const x = (u % 1) - 0.5,
-        y = (v % 1) - 0.5
-      const edge = Math.max(Math.abs(x), Math.abs(y))
-      const bevel =
-        smooth(edge, 0.275, 0.315) * (1 - smooth(edge, 0.315, 0.345))
-      const light = (Math.abs(x) > Math.abs(y) ? -x : y) * 3
-      const shadow = Math.max(Math.abs(x - 0.032), Math.abs(y + 0.042))
-      const tint =
-        (Math.floor(u / STUDS_PER_METER) + Math.floor(v / STUDS_PER_METER)) % 2
-      const value =
-        151 +
-        8 * tint +
-        12 * (1 - smooth(edge, 0.28, 0.345)) +
-        37 * bevel * light -
-        38 * (1 - smooth(shadow, 0.33, 0.38)) * smooth(edge, 0.3, 0.35)
+      const x = i + 0.5,
+        z = j + 0.5
+      const light = x < block === z < block
+      const major = Math.min(edge(x, block), edge(z, block))
+      const minor = Math.min(edge(x, resolution), edge(z, resolution))
+      const border = 1 - T.MathUtils.smoothstep(major, 1, 2.5)
+      const line = 1 - T.MathUtils.smoothstep(minor, 0.5, 2)
+      const tone = T.MathUtils.lerp((light ? 124 : 95) - line * 14, 51, border)
       const offset = (j * n + i) * 4
-      pixels[offset] = value
-      pixels[offset + 1] = value + 3
-      pixels[offset + 2] = value + 7
+      pixels[offset] = tone
+      pixels[offset + 1] = tone + 14
+      pixels[offset + 2] = tone + 35
       pixels[offset + 3] = 255
     }
   const map = new T.DataTexture(pixels, n, n)
@@ -97,8 +88,10 @@ function baseplate(width) {
   map.wrapS = map.wrapT = T.RepeatWrapping
   map.magFilter = T.LinearFilter
   map.minFilter = T.LinearMipmapLinearFilter
-  map.anisotropy = 4
-  map.repeat.setScalar(width / (studs * BITS_PER_STUD))
+  map.anisotropy = 8
+  map.repeat.setScalar(width / (2 * BLOCK))
+  // Keep the coordinates around the camera close to zero.
+  map.offset.setScalar(-map.repeat.x / 2)
   map.needsUpdate = true
   return new T.MeshLambertMaterial({ map })
 }
@@ -141,6 +134,8 @@ function sky() {
 export class Daylight extends T.Group {
   constructor() {
     super()
+    this.gridToWorld = new T.Matrix4()
+    this.worldToGrid = new T.Matrix4()
     this.floor = grass()
     this.sky = sky()
     this.add(this.floor, this.sky)
@@ -152,23 +147,40 @@ export class Daylight extends T.Group {
     if (enabled) {
       this.defaultMaterial = this.floor.material
       this.defaultName = this.floor.name
-      this.plateMaterial ??= baseplate(this.floor.geometry.parameters.width)
+      this.defaultGeometry = this.floor.geometry
+      const width = this.defaultGeometry.parameters.width
+      // Shorter triangles keep fine grid lines stable at grazing angles.
+      this.plateGeometry ??= new T.PlaneGeometry(width, width, 16, 16)
+      this.floor.geometry = this.plateGeometry
+      this.plateMaterial ??= baseplate(width)
       this.floor.material = this.plateMaterial
-      this.floor.name = 'Studded baseplate'
+      this.floor.name = 'Checker baseplate'
     } else {
+      this.floor.geometry = this.defaultGeometry
       this.floor.material = this.defaultMaterial
       this.floor.name = this.defaultName
     }
   }
-  follow(camera) {
+  follow(camera, frame = null) {
     const p = camera.position
     this.sky.position.copy(p)
     const tile = 16 * BLOCK
-    this.floor.position.set(
-      Math.round(p.x / tile) * tile,
-      0,
-      Math.round(p.z / tile) * tile,
-    )
+    const m = this.onPlate && frame?.elements
+    // Use a horizontal mesh axis even when a group lies on its side.
+    const column = m && Math.abs(m[1]) > 0.5 ? 8 : 0
+    const yaw = m ? Math.atan2(-m[column + 2], m[column]) : 0
+    const grid = this.gridToWorld.makeRotationY(yaw)
+    if (m) grid.setPosition(m[12], 0, m[14])
+    this.worldToGrid.copy(grid).invert()
+    const center = this.floor.position.copy(p).applyMatrix4(this.worldToGrid)
+    center
+      .set(
+        Math.round(center.x / tile) * tile,
+        0,
+        Math.round(center.z / tile) * tile,
+      )
+      .applyMatrix4(grid)
+    this.floor.rotation.set(-Math.PI / 2, yaw, 0, 'YXZ')
     this.floor.visible = p.y > 0
     this.floor.updateMatrixWorld()
   }

@@ -7,7 +7,7 @@ import { FaceGrid } from '../src/face-grid.js'
 import { bitCount } from '../src/mesh.js'
 import { group, blank, quat, brush } from '../src/project.js'
 import { geometry, BLOCK } from '../src/mesh.js'
-import { surfaceHit } from '../src/placement.js'
+import { groundFrame, surfaceHit } from '../src/placement.js'
 
 const V = T.Vector3
 const floor = new Daylight().floor
@@ -40,7 +40,7 @@ function fixture(groups, active = 0) {
     )
     return surfaceHit(ray, objects, floor, state, tool)
   }
-  return { hit, state }
+  return { hit, state, objects }
 }
 
 test('mouse up raises the aim, mouse right turns right, inversion and sensitivity work', () => {
@@ -151,6 +151,70 @@ test('baseplate is aligned at four studs per meter and preserves the ground surf
   assert.equal(floor.material, grass)
   day.setBaseplate(true)
   assert.equal(floor.material, plate)
+})
+test('baseplate lines match actual brush cells across grid offsets, turns and camera recentering', () => {
+  const day = new Daylight()
+  day.setBaseplate(true)
+  const map = day.floor.material.map
+  map.updateMatrix()
+  function uvAt(point) {
+    const ray = new T.Raycaster(new V(point.x, 40, point.z), new V(0, -1, 0))
+    const [hit] = ray.intersectObject(day.floor)
+    return map.transformUv(hit.uv)
+  }
+  const isInteger = (n) =>
+    assert.ok(Math.abs(n - Math.round(n)) < 1e-6, String(n))
+  for (const rotation of [
+    [0, 0, 0],
+    [0, 37, 0],
+    [0, 0, 90],
+    [20, 0, 0],
+  ]) {
+    const g = blank().groups[0]
+    g.position = [-39.5, 8, 13.25]
+    g.rotation = rotation
+    const { state, objects } = fixture([g])
+    const frame = groundFrame(state, objects)
+    assert.equal(!!frame, rotation[0] === 0)
+    const camera = new V(52.5, 60, -38.25)
+    day.follow({ position: camera }, frame)
+    const ray = new T.Raycaster(camera, new V(0, -1, 0))
+    for (const size of [4, 8, 16]) {
+      state.size = size
+      const pick = surfaceHit(ray, objects, day.floor, state, 0)
+      assert.equal(pick.newGroup, !frame)
+      const uv = uvAt(pick.position)
+      // The brush center is half a brush step from the closest grid line.
+      for (const v of uv.toArray()) isInteger((v * 2 * BLOCK) / size - 0.5)
+      const grid = pick.position.clone().applyMatrix4(day.worldToGrid)
+      for (const v of [grid.x, grid.z]) isInteger(v / size - 0.5)
+      day.follow({ position: new V(-1100, 80, 795) }, frame)
+      assert.ok(uvAt(pick.position).distanceTo(uv) < 1e-6)
+      day.follow({ position: camera }, frame)
+    }
+  }
+})
+test('checker baseplate uses contrasting tiles with four equal subdivisions per meter', () => {
+  const day = new Daylight()
+  day.setBaseplate(true)
+  const { image } = day.floor.material.map
+  const red = (x, y) =>
+    image.data[
+      4 *
+        (Math.floor((x * image.width) / (2 * BLOCK)) +
+          image.width * Math.floor((y * image.height) / (2 * BLOCK)))
+    ]
+  assert.ok(Math.abs(red(2, 2) - red(18, 2)) >= 25)
+  assert.equal(red(2, 2), red(18, 18))
+  for (const at of [0, 16]) {
+    assert.ok(red(at, 2) < red(4, 2))
+    assert.ok(red(2, at) < red(2, 4))
+    for (const delta of [4, 8, 12]) {
+      const p = at + delta
+      assert.ok(red(p, 2) < red(p + 2, 2))
+      assert.ok(red(2, p) < red(2, p + 2))
+    }
+  }
 })
 test('build buttons, sample and other tools use the appropriate mode', () => {
   for (const tool of [0, 1, 2, 3, 4]) {

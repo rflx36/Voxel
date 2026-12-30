@@ -158,6 +158,7 @@ export class HeldItem {
   box = cube.clone()
   wedges = orientations.map((_, id) => wedge(id))
   rotationPreview = new RotationPreview(this.box)
+  brushPivot = new T.Group()
   block = new T.Mesh(this.box, this.solid)
   rest = palm()
   fist = grip()
@@ -181,13 +182,22 @@ export class HeldItem {
     this.camera.position.z = 200
     this.tools[1].position.y = 1.75
     this.rest.rotation.set(0.06, -0.13, -0.1)
-    this.hand.add(sleeve(), this.rest, this.block, this.shaft)
+    this.hand.add(sleeve(), this.rest, this.brushPivot, this.shaft)
+    this.brushPivot.add(this.block)
     this.shaft.add(this.fist, ...this.tools.slice(1))
     this.paint.position.y = 14.19
     this.paint.scale.set(5.36, 2.34, 2.93)
     this.tools[2].add(this.paint)
-    this.block.rotation.set(0.37, -0.58, 0)
-    this.gripRotation = this.block.quaternion.clone()
+  }
+  alignBrush(worldToCamera, gridRotation) {
+    // Both displays use the placement grid in camera space. Keep the
+    // hand swing's translation without tilting the brush off its axes.
+    const facing = this.rotationPreview.pivot.quaternion.copy(worldToCamera)
+    if (gridRotation) facing.multiply(gridRotation)
+    this.brushPivot.quaternion
+      .copy(this.hand.quaternion)
+      .invert()
+      .multiply(facing)
   }
   resize(width, height) {
     this.width = width
@@ -253,8 +263,7 @@ export class HeldItem {
     this.tools.forEach((m, i) => (m.visible = i === index))
     this.rest.visible = index === 0
     this.shaft.visible = index !== 0
-    this.block.quaternion.copy(this.gripRotation)
-    if (model) this.block.quaternion.multiply(model.quaternion)
+    this.block.quaternion.copy(preview.model.quaternion)
     if (s.cylinder) {
       const round = resolvedRound(s.round, s.size)
       const { diameter, profile, length, axis } = round
@@ -291,7 +300,7 @@ export class HeldItem {
     }
     this.paint.material.color.setHex(s.color)
     this.block.scale.setScalar(size)
-    this.block.position.set(-1.6, 1.72 + size * 0.62, -0.5)
+    this.brushPivot.position.set(-1.6, 1.72 + size * 0.62, -0.5)
     const swing = Math.sin(Math.PI * t) ** 2
     const pick = index === 1
     const motion = moving || this.bob > 0

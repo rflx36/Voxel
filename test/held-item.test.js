@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, Matrix4 } from 'three'
+import { Box3, Matrix4, Euler, Quaternion, Vector3 } from 'three'
 import { HeldItem } from '../src/held-item.js'
 
 const defaults = { fly: true, tool: 0, size: 16, color: 0xff9fb4 }
@@ -28,6 +28,45 @@ test('held model changes with tool, size, color and cursor mode', () => {
     update(held, state)
     assert.equal(held.hand.visible, false)
   }
+})
+
+test('the held shape tracks camera pitch, yaw and the target grid between and during turns', () => {
+  const held = new HeldItem()
+  held.resize(1280, 660)
+  const state = { slope: true, direction: 0, canTurn: true }
+  const preview = held.rotationPreview
+  const grid = new Quaternion().setFromEuler(new Euler(0.23, 1.12, -0.57))
+  const pose = (mesh) => mesh.getWorldQuaternion(new Quaternion())
+  const check = (time, pitch, yaw, target) => {
+    const view = new Quaternion()
+      .setFromEuler(new Euler(pitch, yaw, 0, 'YXZ'))
+      .invert()
+    const expected = view.clone()
+    if (target) expected.multiply(target)
+    update(held, state, time)
+    const location = held.block.getWorldPosition(new Vector3())
+    const hand = pose(held.hand)
+    held.alignBrush(view, target)
+    expected.multiply(preview.model.quaternion)
+    assert.ok(pose(held.block).angleTo(expected) < 1e-6)
+    assert.ok(pose(preview.model).angleTo(expected) < 1e-6)
+    assert.ok(pose(held.hand).angleTo(hand) < 1e-6)
+    assert.ok(
+      held.block.getWorldPosition(new Vector3()).distanceTo(location) < 1e-6,
+    )
+  }
+  check(0, 0, 0, null)
+  check(10, -Math.PI / 2, 2.2, grid)
+  check(20, Math.PI / 2, -1.2, null)
+  preview.turn(held.wedges[0], held.wedges[1], 1, 30)
+  state.direction = 1
+  held.use(0, 30)
+  check(147.5, -0.4, 0.9, grid)
+  assert.ok(preview.visible)
+  check(335, 0.6, -0.7, grid)
+  assert.ok(!preview.visible)
+  check(360, 0.9, 1.9, null)
+  assert.equal(state.direction, 1)
 })
 
 test('quick carve swings the pickaxe then returns to the selected block', () => {

@@ -556,16 +556,14 @@ export class View {
     this.renderer.render(this.scene, cam)
     this.daylight.visible = true
     this.scene.fog = this.daylight.fog
+    const inv = cam.quaternion.clone().invert()
     if (!clean) {
-      const preview = this.held.rotationPreview
-      if (preview.visible) {
-        preview.pivot.quaternion.copy(cam.quaternion).invert()
-        if (this.cursor.visible)
-          preview.pivot.quaternion.multiply(this.cursor.quaternion)
-      }
+      this.held.alignBrush(
+        inv,
+        this.cursor.visible ? this.cursor.quaternion : null,
+      )
       this.held.draw(this.renderer)
     }
-    const inv = cam.quaternion.clone().invert()
     document.querySelectorAll('[data-axis]').forEach((el) => {
       const i = Number(el.dataset.axis)
       const vec = new V()

@@ -5,7 +5,14 @@ import { BITS_PER_STUD } from './mesh.js'
 // Dimensions in studs, based on each unaccessorized block rig's bounds.
 // The mannequin is editor scenery, never a project mesh or a snap target.
 export const rulerDefaults = { width: 4, height: 5.18, minimum: 4.5 }
-export const rulerLimits = { width: [1, 8], height: [1, 10], minimum: [1, 10] }
+const headHeight = 1.18
+const headRadius = 0.58
+// Overall dimensions must fit the fixed head and leave a positive body height.
+export const rulerLimits = {
+  width: [2 * headRadius, 8],
+  height: [1.2, 10],
+  minimum: [1.2, 10],
+}
 
 function mannequin(r15) {
   const body = new T.Group()
@@ -18,16 +25,17 @@ function mannequin(r15) {
     const piece = new T.Mesh(shape, mat)
     piece.name = name
     piece.position.set(x, y, 0)
+    if (r15) piece.userData.rest = piece.position.clone()
     body.add(piece)
   }
   const height = r15 ? rulerDefaults.height : 5
-  const half = r15 ? 0.59 : 0.5
+  const half = r15 ? headHeight / 2 : 0.5
   const profile = [
     [0, -half],
     [0.44, -half],
     [0.53, -half + 0.04],
-    [0.58, -half + 0.13],
-    [0.58, half - 0.13],
+    [headRadius, -half + 0.13],
+    [headRadius, half - 0.13],
     [0.53, half - 0.04],
     [0.44, half],
     [0, half],
@@ -76,15 +84,36 @@ function mannequin(r15) {
       part(side + 'Foot', leg, 0.155, 1, 0.31, 1.03, accent)
     }
   }
+  body.userData.volumes = pickingVolumes(4, 4, height)
+  return body
+}
+
+function pickingVolumes(width, neck, height) {
   // Contiguous picking volumes cover the narrow seams between limbs.
   const box = (x, lo, hi, z) =>
     new T.Box3(new T.Vector3(-x, lo, -z), new T.Vector3(x, hi, z))
-  body.userData.volumes = [
-    box(1, 0, 2, 0.52),
-    box(2, 2, 4, 0.52),
-    box(0.58, 4, height, 0.59),
+  return [
+    box(width / 4, 0, neck / 2, 0.52),
+    box(width / 2, neck / 2, neck, 0.52),
+    box(headRadius, neck, height, 0.59),
   ]
-  return body
+}
+
+function sizeR15(body, width, height) {
+  // Both sliders measure the full silhouette. Scale the parts and their
+  // offsets from the soles, then seat the unchanged head on the new neck.
+  const neck = height - headHeight
+  const sx = width / rulerDefaults.width
+  const sy = neck / (rulerDefaults.height - headHeight)
+  for (const part of body.children) {
+    if (part.name === 'Head') {
+      part.position.y = neck + headHeight / 2
+      continue
+    }
+    part.scale.set(sx, sy, 1)
+    part.position.copy(part.userData.rest).multiply(part.scale)
+  }
+  body.userData.volumes = pickingVolumes(width, neck, height)
 }
 
 // Ignore the dimension lines when checking occlusion. A visible body
@@ -118,7 +147,7 @@ export class AvatarRuler extends T.Group {
     this.width = r15 ? width : 4
     this.bodies.R6.visible = !r15
     this.bodies.R15.visible = r15
-    this.bodies.R15.scale.set(width / 4, height / rulerDefaults.height, 1)
+    if (r15) sizeR15(this.bodies.R15, width, height)
     const positions = [],
       colors = []
     const mint = new T.Color(0x57ffdf),

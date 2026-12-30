@@ -497,7 +497,10 @@ function AvatarPanel({ view }) {
           {slider('minimum', 'Minimum height')}
         </>
       )}
-      <p>Scale reference only. Excluded from saves and exports.</p>
+      <p>
+        {ruler.rig === 'R15' && 'Height includes the fixed-size head. '}
+        Reference only. Excluded from saves and exports.
+      </p>
       <div className="row">
         <button onClick={() => view.rulerMenu('place')}>
           <Focus />

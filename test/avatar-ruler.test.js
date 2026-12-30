@@ -41,6 +41,76 @@ test('R6 and R15 use measured stud dimensions at eight bits per stud, anchored a
   check(15, 4, 5.18)
 })
 
+test('R15 scales limbs and joint offsets while the head and face move as a rigid unit', () => {
+  const r = new AvatarRuler()
+  r.display({ point: new V(0, 12, 0), yaw: 0 })
+  const body = r.bodies.R15
+  const part = (name) => body.getObjectByName(name)
+  const bounds = (node) => new T.Box3().setFromObject(node, true)
+  const head = part('Head')
+  const headSize = bounds(head).getSize(new V())
+  const face = head.children.map((p) =>
+    p.getWorldPosition(new V()).sub(head.getWorldPosition(new V())),
+  )
+  const rest = body.children.map((p) => p.position.clone())
+  for (const [width, height] of [
+    [3.2, 6.18],
+    [6, 4.18],
+    [8, 10],
+    [1.16, 1.2],
+    [4, 5.18],
+  ]) {
+    r.configure({ width, height, minimum: 1.2 })
+    const box = bounds(body)
+    near(box.min.y, 12)
+    near(box.max.y, 12 + height * 8)
+    near(box.getSize(new V()).x, width * 8)
+    near(bounds(head).getSize(new V()).distanceTo(headSize), 0)
+    near(bounds(head).min.y, bounds(part('UpperTorso')).max.y)
+    head.children.forEach((p, i) =>
+      near(
+        p
+          .getWorldPosition(new V())
+          .sub(head.getWorldPosition(new V()))
+          .distanceTo(face[i]),
+        0,
+      ),
+    )
+    for (const [i, p] of body.children.entries()) {
+      if (p === head) continue
+      near(p.position.x, (rest[i].x * width) / 4)
+      near(p.position.y, (rest[i].y * (height - 1.18)) / 4)
+      near(p.scale.x, width / 4)
+      near(p.scale.y, (height - 1.18) / 4)
+      near(p.scale.z, 1)
+    }
+  }
+  r.configure({ width: 1, minimum: 1, height: 1 })
+  assert.ok(r.height > 1.18)
+  assert.ok(r.width >= 1.16)
+  r.configure(rulerDefaults)
+  for (const [i, p] of body.children.entries())
+    near(p.position.distanceTo(rest[i]), 0)
+})
+
+test('resized R15 blocks clicks on the head and shoulders only within their new bounds', () => {
+  const r = new AvatarRuler()
+  const yaw = Math.PI / 3
+  r.display({ point: new V(12, 4, -3), yaw })
+  const blocked = (x, y) => {
+    const origin = r.localToWorld(new V(x, y, 5))
+    const dir = new V(0, 0, -1).transformDirection(r.matrixWorld)
+    return r.blocks(new T.Raycaster(origin, dir))
+  }
+  for (const width of [2, 7]) {
+    r.configure({ width, height: 7.18 })
+    assert.equal(blocked(0.5, 6.6), true)
+    assert.equal(blocked(0.7, 6.6), false)
+    assert.equal(blocked(width / 2 - 0.1, 5.9), true)
+    assert.equal(blocked(width / 2 + 0.1, 5.9), false)
+    assert.equal(blocked(0, 7.2), false)
+  }
+})
 function fixture() {
   const doc = blank()
   const s = {

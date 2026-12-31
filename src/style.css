@@ -316,51 +316,6 @@ button.panel:hover:not(:disabled) {
 .groups .lucide-chevron-down {
   margin-left: 10px;
 }
-.scene .groupBar {
-  align-items: flex-start;
-}
-.groupDock {
-  width: clamp(224px, calc(100vw - 235px), 324px);
-  padding: 3px;
-  border-radius: 11px;
-  background: #202128;
-}
-.groupDock .row {
-  border-radius: 7px;
-}
-.groupDock button {
-  padding: 8px 9px;
-  height: 33px;
-}
-.groupDock button svg {
-  width: 16px;
-  height: 16px;
-}
-.groupDock .groupName {
-  justify-content: flex-start;
-  font-weight: 600;
-}
-.groupDock .groupName span {
-  min-width: 0;
-  max-width: none;
-}
-.groupDock .groupName .lucide-chevron-down {
-  margin-left: auto;
-}
-.dockChildren {
-  max-height: clamp(33px, 15vh, 132px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-@media (max-width: 510px) {
-  .groupDock button {
-    padding-inline: 5px;
-  }
-  .groupBar:has(.groupDock) > button.panel {
-    display: none;
-  }
-}
 .counts {
   background: #151821bc;
   width: max-content;

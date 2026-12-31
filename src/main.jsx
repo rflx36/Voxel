@@ -306,112 +306,6 @@ function Header() {
     </header>
   )
 }
-function GroupRow({ i, depth, collapsed, onToggle, rowRef, dock }) {
-  const g = s.groups[i]
-  const hasChildren = s.tree.children[i].length > 0
-  const menuTrigger = dock && i === s.active
-  const parent = s.groups[g.parent]
-  return (
-    <div
-      ref={rowRef}
-      className={'row ' + (i === s.active ? 'chosen' : '')}
-      style={{ paddingLeft: depth * 13 }}
-    >
-      {hasChildren ? (
-        <Button
-          className="branchToggle"
-          tip={(collapsed ? 'Expand ' : 'Collapse ') + g.name}
-          aria-expanded={!collapsed}
-          onClick={onToggle}
-        >
-          {collapsed ? <ChevronRight /> : <ChevronDown />}
-        </Button>
-      ) : (
-        <span className="branchGap" aria-hidden="true" />
-      )}
-      <button
-        className="groupName"
-        aria-current={i === s.active ? 'true' : undefined}
-        aria-label={menuTrigger ? 'Mesh groups' : undefined}
-        aria-expanded={menuTrigger ? false : undefined}
-        onClick={() => menuTrigger ? s.menuOpen('groups') : s.choose(i)}
-        title={
-          menuTrigger ? g.name + ' · Open Mesh groups' :
-            parent ? g.name + ' · Child of ' + parent.name : g.name
-        }
-      >
-        <HierarchyIcon topParent={s.isTopParent(i)} />
-        <span>{g.name}</span>
-        {menuTrigger && <ChevronDown />}
-      </button>
-      <GroupLock compact s={s} index={i} />
-      <Button
-        tip={'Focus ' + g.name}
-        onClick={() => {
-          s.choose(i)
-          s.menu = ''
-          s.ui()
-          s.view.focus()
-        }}
-      >
-        <Focus />
-      </Button>
-      <Button
-        disabled={!!parent && !s.tree.visible[g.parent]}
-        tip={(g.visible ? 'Hide ' : 'Show ') + g.name}
-        onClick={() => s.update({ visible: !g.visible }, i)}
-      >
-        {s.tree.visible[i] ? <Eye /> : <EyeOff />}
-      </Button>
-    </div>
-  )
-}
-
-function GroupDock() {
-  const { parent } = s.current
-  const [foldParent, setFoldParent] = useState(false)
-  const [foldActive, setFoldActive] = useState(false)
-  const depth = parent == null ? 0 : 1
-  return (
-    <nav className="list panel groupDock" aria-label="Group hierarchy">
-      {parent != null && (
-        <GroupRow
-          dock
-          i={parent}
-          depth={0}
-          collapsed={foldParent}
-          onToggle={() => setFoldParent(!foldParent)}
-        />
-      )}
-      {!foldParent && (
-        <>
-          <GroupRow
-            dock
-            i={s.active}
-            depth={depth}
-            collapsed={foldActive}
-            onToggle={() => setFoldActive(!foldActive)}
-          />
-          {!foldActive && s.tree.children[s.active].length > 0 && (
-            <div className="dockChildren">
-              {s.tree.children[s.active].map((i) => (
-                <GroupRow
-                  key={i}
-                  dock
-                  i={i}
-                  depth={depth + 1}
-                  collapsed
-                  onToggle={() => s.choose(i)}
-                />
-              ))}
-            </div>
-          )}
-        </>
-      )}
-    </nav>
-  )
-}
-
 function Groups() {
   const selectedRow = useRef(null)
   const wasOpen = useRef(false)
@@ -441,21 +335,17 @@ function Groups() {
   )
   return (
     <section className="scene">
-      <div className="row groupBar">
-        {!open && (s.current.parent != null || s.tree.children[s.active].length > 0) ? (
-          <GroupDock key={[s.active, s.current.parent].join(':')} />
-        ) : (
-          <Button
-            tip="Mesh groups"
-            aria-expanded={open}
-            className="groups panel"
-            onClick={() => s.menuOpen('groups')}
-          >
-            <HierarchyIcon topParent={s.isTopParent(s.active)} />
-            {s.current.name}
-            <ChevronDown />
-          </Button>
-        )}
+      <div className="row">
+        <Button
+          tip="Mesh groups"
+          aria-expanded={open}
+          className="groups panel"
+          onClick={() => s.menuOpen('groups')}
+        >
+          <HierarchyIcon topParent={s.isTopParent(s.active)} />
+          {s.current.name}
+          <ChevronDown />
+        </Button>
         <GroupLock s={s} index={s.active} />
         <Button
           tip={s.focused ? 'Exit focus (F)' : 'Focus active group (F)'}
@@ -492,16 +382,63 @@ function Groups() {
         </div>
         <div className="list">
           {open &&
-            s.groupRows.map((i) => (
-              <GroupRow
-                key={i}
-                i={i}
-                rowRef={i === s.active ? selectedRow : null}
-                depth={Math.min(7, s.tree.depth[i])}
-                collapsed={s.collapsedGroups.has(i)}
-                onToggle={() => s.toggleBranch(i)}
-              />
-            ))}
+            s.groupRows.map((i) => {
+              const g = s.groups[i]
+              const hasChildren = s.tree.children[i].length > 0
+              const collapsed = s.collapsedGroups.has(i)
+              const parent = s.groups[g.parent]
+              return (
+                <div
+                  key={i}
+                  ref={i === s.active ? selectedRow : null}
+                  className={'row ' + (i === s.active ? 'chosen' : '')}
+                  style={{ paddingLeft: Math.min(7, s.tree.depth[i]) * 13 }}
+                >
+                  {hasChildren ? (
+                    <Button
+                      className="branchToggle"
+                      tip={(collapsed ? 'Expand ' : 'Collapse ') + g.name}
+                      aria-expanded={!collapsed}
+                      onClick={() => s.toggleBranch(i)}
+                    >
+                      {collapsed ? <ChevronRight /> : <ChevronDown />}
+                    </Button>
+                  ) : (
+                    <span className="branchGap" aria-hidden="true" />
+                  )}
+                  <button
+                    className="groupName"
+                    aria-current={i === s.active ? 'true' : undefined}
+                    onClick={() => s.choose(i)}
+                    title={
+                      parent ? g.name + ' · Child of ' + parent.name : g.name
+                    }
+                  >
+                    <HierarchyIcon topParent={s.isTopParent(i)} />
+                    <span>{g.name}</span>
+                  </button>
+                  <GroupLock compact s={s} index={i} />
+                  <Button
+                    tip={'Focus ' + g.name}
+                    onClick={() => {
+                      s.choose(i)
+                      s.menu = ''
+                      s.ui()
+                      s.view.focus()
+                    }}
+                  >
+                    <Focus />
+                  </Button>
+                  <Button
+                    disabled={!!parent && !s.tree.visible[g.parent]}
+                    tip={(g.visible ? 'Hide ' : 'Show ') + g.name}
+                    onClick={() => s.update({ visible: !g.visible }, i)}
+                  >
+                    {s.tree.visible[i] ? <Eye /> : <EyeOff />}
+                  </Button>
+                </div>
+              )
+            })}
         </div>
         <label className="row parentField">
           Parent

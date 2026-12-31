@@ -5,6 +5,8 @@ import { execute, describe } from '../src/commands.js'
 import { group, load, save, quat, vec } from '../src/project.js'
 import { hierarchy, worldPose } from '../src/hierarchy.js'
 import { Studio } from '../src/studio.js'
+import { Group, Vector3 } from 'three'
+import { snapMove } from '../src/view.js'
 import { exportModel } from '../src/export.js'
 import './glb-browser.js'
 
@@ -18,6 +20,39 @@ const fresh = () => ({
 const rig = () => execute(fresh(), caster)
 const near = (p, q) =>
   assert.ok(vec(p).distanceTo(vec(q)) < 1e-8, p + ' != ' + q)
+test('Move snaps only the dragged world axes beneath rotated parents', () => {
+  const root = new Group()
+  const parent = new Group()
+  const child = new Group()
+  root.add(parent)
+  parent.add(child)
+  root.rotation.set(0.6, 0.1, -0.2)
+  parent.rotation.set(0.2, 1.7, 0.3)
+  parent.position.set(6.5, 3, -12)
+  child.position.copy(parent.worldToLocal(new Vector3(2.7, 1.3, -5.6)))
+  snapMove(child, 'XZ')
+  near(child.getWorldPosition(new Vector3()).toArray(), [3, 1.3, -6])
+  snapMove(child, 'Y')
+  near(child.getWorldPosition(new Vector3()).toArray(), [3, 1, -6])
+})
+
+test('The Move toggle rounds typed positions only while snapping is on', () => {
+  const s = Object.assign(Object.create(Studio.prototype), fresh(), {
+    tool: 5,
+    update(patch) {
+      Object.assign(this.current, patch)
+    },
+  })
+  s.field(0, -1.75)
+  s.moveSnap = true
+  s.field(1, 2.9)
+  s.field(2, -3.2)
+  near(s.current.position, [-1.75, 3, -3])
+  s.tool = 6
+  s.field(0, 3.2)
+  near(s.current.rotation, [3.2, 0, 0])
+})
+
 function points(state, i) {
   const groups = state.doc.groups
   const world = worldPose(groups, i)

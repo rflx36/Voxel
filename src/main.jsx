@@ -1,6 +1,8 @@
 import React, { useState, useReducer, useRef, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  BookmarkPlus,
+  Magnet,
   Undo2,
   Redo2,
   ChevronDown,
@@ -39,7 +41,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { rulerDefaults, rulerLimits } from './avatar-ruler.js'
-import { PresetControls, PresetLibrary } from './preset-ui.jsx'
+import { AddPresetDialog, PresetControls, PresetLibrary } from './preset-ui.jsx'
 import { MarqueeActions } from './marquee-ui.jsx'
 import { fillShapes } from './fill.js'
 import { orientations } from './ramp.js'
@@ -97,8 +99,8 @@ function Field({ disabled, value, commit, label, type = 'text' }) {
       }}
       onBlur={(e) => {
         let v = e.target.value.trim()
+        e.target.value = value
         if (v && v !== String(value)) commit(type === 'number' ? Number(v) : v)
-        else e.target.value = value
       }}
     />
   )
@@ -480,8 +482,12 @@ function Groups() {
           >
             <Trash2 />
           </Button>
-          <Button tip="Add as preset" onClick={() => s.savePreset()}>
-            <Plus />
+          <Button
+            tip="Add as preset"
+            className="addPreset"
+            onClick={() => s.requestPreset()}
+          >
+            <BookmarkPlus /> Preset
           </Button>
         </div>
       </Menu>
@@ -995,6 +1001,19 @@ function Bar() {
                   {s.tool === 6 ? '°' : ''}
                 </label>
               ))}
+              {s.tool === 5 && (
+                <Button
+                  tip="Snap Move to 1 bit"
+                  className="moveSnap"
+                  aria-pressed={s.moveSnap}
+                  onClick={() => {
+                    s.moveSnap = !s.moveSnap
+                    s.ui()
+                  }}
+                >
+                  <Magnet /> {s.moveSnap ? '1 bit' : 'Free'}
+                </Button>
+              )}
               {s.tool === 7 && (
                 <Button tip="Center anchor" onClick={() => s.centerAnchor()}>
                   <Focus />
@@ -1384,6 +1403,7 @@ function App() {
         )}
       </main>
       {(s.pendingImport || s.loading) && <ImportDialog />}
+      {s.pendingPreset && <AddPresetDialog s={s} />}
       <Help />
       {s.menu === 'presets' && <PresetLibrary s={s} />}
       {s.menu === 'commands' && <CommandPanel s={s} />}

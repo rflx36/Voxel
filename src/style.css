@@ -1883,6 +1883,58 @@ input[type='color'] {
   color: #cac9d2;
 }
 
+.groupEdit .addPreset {
+  margin-left: 4px;
+  gap: 5px;
+  padding: 8px;
+  font-size: 12px;
+  color: var(--rose);
+  background: #ffafc315;
+  border: 1px solid #ffafc326;
+}
+.dialog.presetConfirm {
+  width: min(92vw, 390px);
+  color: inherit;
+  border-radius: 15px;
+}
+.presetConfirm::backdrop {
+  background: #090a12ad;
+  backdrop-filter: blur(4px);
+}
+.presetConfirm .presetName {
+  padding: 11px 12px;
+  background: #15161c;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.presetConfirm [role='alert'],
+.presetName svg {
+  color: var(--rose);
+}
+.presetActions {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.presetActions button { padding: 9px 14px }
+.presetActions .confirmAdd {
+  color: #301f27;
+  background: var(--rose);
+  font-weight: 650;
+}
+.presetActions .confirmAdd:hover:enabled { background: #ffc7d5 }
+.presetActions .confirmAdd:disabled { opacity: 0.55 }
+.settings .moveSnap {
+  min-width: 69px;
+  border: 1px solid var(--edge);
+}
+@media (max-width: 450px) {
+  .settings:has(.moveSnap) > strong,
+  .settings:has(.moveSnap) > i { display: none }
+  .settings .moveSnap { min-width: 53px }
+}
+
 .dialog.presetLibrary {
   width: min(850px, 94vw);
   max-height: 84dvh;

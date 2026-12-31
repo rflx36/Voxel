@@ -1,8 +1,14 @@
 import React, { useLayoutEffect, useState, useRef } from 'react'
-import { Plus, Pencil, Trash2, X, Check, Boxes } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Check, Boxes, BookmarkPlus } from 'lucide-react'
 import * as T from 'three'
 import { modelFor, disposeModel } from './preset-preview.js'
-import { listPresets, renamePreset, deletePreset } from './preset-store.js'
+import {
+  listPresets,
+  renamePreset,
+  deletePreset,
+  addPreset,
+  suggestedPresetName,
+} from './preset-store.js'
 import { policies, openSnapshot } from './presets.js'
 import { quat } from './hierarchy.js'
 
@@ -136,6 +142,63 @@ export function PresetControls({ s }) {
   )
 }
 
+export function AddPresetDialog({ s }) {
+  const dialog = useRef()
+  const entry = s.pendingPreset
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  useLayoutEffect(() => {
+    const el = dialog.current
+    el.showModal()
+    suggestedPresetName(entry.name)
+      .then(setName)
+      .catch(() => setError('Cannot open the preset library. Check browser storage permissions.'))
+    return () => el.close()
+  }, [entry])
+  function close() {
+    s.pendingPreset = null
+    s.ui()
+  }
+  async function confirm() {
+    if (!name || saving) return
+    setSaving(true)
+    try {
+      const saved = await addPreset(entry)
+      close()
+      s.toast('Saved preset · ' + saved)
+    } catch (e) {
+      setError('Could not save preset · ' + e.message)
+      setSaving(false)
+    }
+  }
+  return (
+    <dialog
+      className="dialog panel presetConfirm"
+      aria-labelledby="presetQuestion"
+      ref={dialog}
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!saving) close()
+      }}
+    >
+      <div className="row presetTitle">
+        <BookmarkPlus />
+        <strong id="presetQuestion">Add as preset?</strong>
+      </div>
+      <p>Save this group and its children in your preset library.</p>
+      {name && <div className="row presetName"><Boxes />{name}</div>}
+      {error && <p role="alert">{error}</p>}
+      <div className="row presetActions">
+        <button disabled={saving} onClick={close}>Cancel</button>
+        <button className="confirmAdd" disabled={!name || saving} onClick={confirm}>
+          {saving ? 'Saving…' : 'Add preset'}
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
 export function PresetLibrary({ s }) {
   const dialog = useRef(),
     renderer = useRef()
@@ -158,7 +221,7 @@ export function PresetLibrary({ s }) {
     try {
       if (name === '') return setError('Enter a preset name.')
       if (name) {
-        await renamePreset(item.id, name)
+        name = await renamePreset(item.id, name)
         setItems((rows) =>
           rows.map((row) => (row.id === item.id ? { ...row, name } : row)),
         )
@@ -196,7 +259,7 @@ export function PresetLibrary({ s }) {
       <p>
         {items?.length
           ? 'Drag a preview to rotate it. Click to equip.'
-          : 'Build a group, then use + beside its name in Mesh groups to save it here.'}
+          : 'Build a group, then choose Preset beside its name in Mesh groups.'}
       </p>
       {error && <p role="alert">{error}</p>}
       <div className="presetGrid">

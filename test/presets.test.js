@@ -31,6 +31,7 @@ import { worldPose } from '../src/hierarchy.js'
 import { surfaceHit } from '../src/placement.js'
 import { HeldItem } from '../src/held-item.js'
 import { Studio } from '../src/studio.js'
+import { uniquePresetName } from '../src/preset-store.js'
 
 const up = new Vector3(0, 1, 0)
 const hit = (x = 0, y = 0, z = 0) => ({
@@ -44,6 +45,29 @@ const presetOf = (...groups) => openSnapshot(snapshot(groups, 0))
 const roundTrip = (groups) => load(save({ name: 'Test', groups })).groups
 const near = (a, b) =>
   assert.ok(vec(a).distanceTo(vec(b)) < 1e-6, a + ' vs ' + b)
+
+test('Preset names use the first available number without stacking suffixes', () => {
+  assert.equal(uniquePresetName('Door', []), 'Door')
+  assert.equal(uniquePresetName('Door', ['Door']), 'Door (1)')
+  const names = ['Door', 'Door (1)', 'Door (3)']
+  assert.equal(uniquePresetName('door', names), 'door (2)')
+  assert.equal(uniquePresetName('Door (1)', names), 'Door (2)')
+  const long = 'x'.repeat(100)
+  assert.equal(uniquePresetName(long, [long]), 'x'.repeat(96) + ' (1)')
+})
+
+test('Requesting a preset prepares a snapshot for confirmation without saving', () => {
+  const source = block()
+  const s = Object.assign(Object.create(Studio.prototype), {
+    active: 0,
+    doc: { groups: [source] },
+    ui() {},
+  })
+  s.requestPreset()
+  assert.equal(s.pendingPreset.name, source.name)
+  source.bits.clear()
+  assert.equal(bitCount(openSnapshot(s.pendingPreset).groups[0].bits), 8)
+})
 
 test('Snapshot detaches a nested root, retaining its world rotation and independent contents', () => {
   const parent = { ...group('Outside'), rotation: [0, 90, 0] }

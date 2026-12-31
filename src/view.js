@@ -47,6 +47,19 @@ export function movementSpeed(distance, fly, size) {
   return (fly ? 6 : clamp((distance * 0.48) / BLOCK, 0.5, 7)) * size
 }
 
+// The Move handles use world axes. Snap only dragged axes, then convert
+// the pivot back to the local frame, including any rotated ancestors.
+export function snapMove(object, axis) {
+  const world = object.parent.localToWorld(object.position.clone())
+  for (const key of 'XYZ') {
+    if (axis.includes(key)) {
+      const coord = key.toLowerCase()
+      world[coord] = Math.round(world[coord])
+    }
+  }
+  object.position.copy(object.parent.worldToLocal(world))
+}
+
 export function clickTool(s, button, altKey) {
   if (button === 1) return 4
   if (altKey && button === 0) return 3
@@ -217,6 +230,8 @@ export class View {
         r.shadowMap.needsUpdate = true
         return
       }
+      if (s.tool === 5 && s.moveSnap && ctl.axis)
+        snapMove(ctl.object, ctl.axis)
       if (s.tool === 7) {
         const o = ctl.object,
           g = s.current
@@ -1156,7 +1171,7 @@ export class View {
       if (e.code === 'AltLeft' || e.code === 'AltRight') this.sample(false)
     })
     window.addEventListener('keydown', (e) => {
-      if (s.pendingImport || s.loading) return
+      if (s.pendingImport || s.pendingPreset || s.loading) return
       if (this.transforming) return
       if (s.menu === 'placeRuler' || s.menu === 'ruler') {
         if (e.key === 'Escape') this.rulerMenu('close')

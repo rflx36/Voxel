@@ -5,7 +5,6 @@ import { maxThickness, orientSection, resolvedRound } from './cylinder.js'
 import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
 import { snapshot, turn, policies, placePreset } from './presets.js'
-import { addPreset } from './preset-store.js'
 import { Vector3, Quaternion } from 'three'
 import { CHECKER } from './checker.js'
 import { voxelizeAsync } from './voxelize.js'
@@ -66,6 +65,8 @@ export class Studio {
   active = 0
   collapsedGroups = new Set()
   tool = 0
+  moveSnap = false
+  pendingPreset = null
   fill = false
   marquee = false
   presetMode = false
@@ -481,13 +482,12 @@ export class Studio {
     }
     return changed
   }
-  async savePreset() {
+  requestPreset() {
     try {
-      const entry = snapshot(this.groups, this.active)
-      await addPreset(entry)
-      this.toast('Saved preset · ' + entry.name)
+      this.pendingPreset = snapshot(this.groups, this.active)
+      this.ui()
     } catch (e) {
-      this.toast('Could not save preset · ' + e.message)
+      this.toast(e.message)
     }
   }
   openPresets() {
@@ -825,7 +825,7 @@ export class Studio {
     const field =
       this.tool === 6 ? 'rotation' : this.tool === 5 ? 'position' : 'pivot'
     const v = this.current[field].slice()
-    v[axis] = value
+    v[axis] = this.tool === 5 && this.moveSnap ? Math.round(value) : value
     if (field === 'pivot') this.setAnchor(v)
     else this.update({ [field]: v })
   }

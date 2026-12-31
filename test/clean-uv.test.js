@@ -81,7 +81,7 @@ test('vented door stays one painted UV island at one pixel per bit across old ti
             expected,
           )
       }
-    assert.equal(color(left - 4, top + 1), 0xeca911)
+    assert.equal(color(left - 1, top + 1), 0xeca911)
   }
 })
 
@@ -103,14 +103,15 @@ test('solid panels and separate groups have unique padded UVs and keep pivots', 
       const corners = uv.slice(i, i + 12).map((v) => v * size)
       const x = Math.min(...corners.filter((_, k) => k % 2 === 0))
       const y = Math.min(...corners.filter((_, k) => k % 2 === 1))
-      assert.ok(x >= 4 && y >= 4 && x + 6 <= size && y + 6 <= size)
+      assert.ok(x >= 1 && y >= 1 && x + 3 <= size && y + 3 <= size)
       assert.equal(color(x + 1, y + 1), 0x11dd22)
       for (const [a, b] of boxes)
-        assert.ok(Math.abs(x - a) >= 10 || Math.abs(y - b) >= 10)
+        assert.ok(Math.abs(x - a) >= 4 || Math.abs(y - b) >= 4)
       boxes.push([x, y])
     }
   }
   assert.equal(boxes.length, 12)
+  assert.deepEqual(boxes.slice(0, 2), [[1, 1], [5, 1]])
 })
 
 test('edited sloping panels keep physical edge lengths', () => {
@@ -165,7 +166,7 @@ test('a manual panel with two paint tiles keeps color on both sides of the old s
   } = cleanAtlas([surfaceGeometry(surface)])
   const { data, width } = map.image
   const rgb = (x, y) => {
-    const i = 4 * ((4 + y) * width + 4 + x)
+    const i = 4 * ((1 + y) * width + 1 + x)
     return (data[i] << 16) | (data[i + 1] << 8) | data[i + 2]
   }
   assert.equal(uv.getX(0), uv.getX(3))
@@ -197,7 +198,7 @@ test('a slope thinner than a pixel keeps an opaque row of distinct paint', () =>
   })
   const { data, width } = cleanAtlas([source]).map.image
   for (let x = 0; x < 4; x++) {
-    const i = 4 * (4 * width + 4 + x)
+    const i = 4 * (width + 1 + x)
     assert.equal(data[i + 3], 255)
     assert.equal((data[i] << 16) | (data[i + 1] << 8) | data[i + 2], colors[x])
   }

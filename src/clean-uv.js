@@ -9,7 +9,7 @@ import {
 } from 'three'
 import { sampleTile } from './paint.js'
 
-const padding = 4
+const padding = 1
 const maxSize = 4096
 
 export class CleanUVError extends Error {}

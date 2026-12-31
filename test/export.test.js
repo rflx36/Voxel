@@ -46,7 +46,7 @@ test('GLB uses a quarter meter per stud and half a meter per block in both modes
     }
   }
 })
-test('GLB stores anchor at the mesh origin, rotation and vertex colors', async () => {
+test('GLB stores anchor at the mesh origin, rotation and clean UVs by default', async () => {
   const g = anchor(blank().groups[0], [1, 3, 2])
   g.rotation = [30, 45, 16]
   const mesh = geometry(g.bits)
@@ -57,8 +57,10 @@ test('GLB stores anchor at the mesh origin, rotation and vertex colors', async (
   assert.equal(data.nodes[0].name, g.name)
   assert.deepEqual(data.nodes[0].translation, [1 / 32, 3 / 32, 2 / 32])
   assert.deepEqual(data.nodes[0].rotation, quat(g).toArray())
-  const { POSITION, COLOR_0 } = data.meshes[0].primitives[0].attributes
-  assert.equal(data.accessors[COLOR_0].count, 36)
+  const { POSITION, COLOR_0, TEXCOORD_0 } = data.meshes[0].primitives[0].attributes
+  assert.equal(COLOR_0, undefined)
+  assert.equal(data.accessors[TEXCOORD_0].count, 36)
+  assert.equal(data.images.length, 1)
   assert.deepEqual(data.accessors[POSITION].min, [-1 / 32, -3 / 32, -2 / 32])
   assert.deepEqual(mesh.boundingBox.min.toArray(), [0, 0, 0])
 })

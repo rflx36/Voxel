@@ -964,8 +964,7 @@ export class Studio {
         type,
       )
       if (!glb) return this.toast('Show at least one group to export')
-      const suffix = type === 'clean' ? '-clean-uv.glb' : '.glb'
-      download(name + suffix, new Blob([glb], { type: 'model/gltf-binary' }))
+      download(name + '.glb', new Blob([glb], { type: 'model/gltf-binary' }))
     } catch (err) {
       console.error(err)
       this.toast(err instanceof CleanUVError ? err.message : 'Could not export this model')

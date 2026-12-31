@@ -235,10 +235,7 @@ test('reject invalid files, external data and over-limit imports without changin
   )
 })
 
-test('embedded paint texture and UVs survive a GLB and project round trip', async (t) => {
-  const g = blank().groups[0]
-  g.bits = brush(g.bits, [0, 0, 0], 4, 0xff0000, 'Paint')
-  const data = await exportModel([g])
+test.beforeEach((t) => {
   // The exporter fixture writes RGBA PNGs with one unfiltered IDAT chunk.
   globalThis.self = globalThis
   globalThis.createImageBitmap = async (blob) => {
@@ -254,7 +251,7 @@ test('embedded paint texture and UVs survive a GLB and project round trip', asyn
     return { data, width, height }
   }
   globalThis.document = {
-    createElement: () => ({
+    createElement: () => Object.assign(new OffscreenCanvas(), {
       getContext() {
         return this
       },
@@ -271,6 +268,12 @@ test('embedded paint texture and UVs survive a GLB and project round trip', asyn
     delete globalThis.createImageBitmap
     delete globalThis.self
   })
+})
+
+test('embedded paint texture and UVs survive a GLB and project round trip', async () => {
+  const g = blank().groups[0]
+  g.bits = brush(g.bits, [0, 0, 0], 4, 0xff0000, 'Paint')
+  const data = await exportModel([g])
   const doc = load(save(await importGLB(data, 'paint.glb')))
   const surface = doc.groups[0].surface
   assert.equal(surface.faces.length, 12)

@@ -49,8 +49,8 @@ test('vented door stays one painted UV island across old tile boundaries', async
     const g = locker(shift)
     const source = groupGeometry(g)
     const before = source.attributes.uv.array.slice()
-    const optimized = decode(await exportModel([g]))
-    const clean = decode(await exportModel([g], () => source, 'clean'))
+    const optimized = decode(await exportModel([g], undefined, false))
+    const clean = decode(await exportModel([g], () => source, 'glb'))
     assert.deepEqual(source.attributes.uv.array, before)
     const pos = clean.attribute(0, 'POSITION')
     const norm = clean.attribute(0, 'NORMAL')
@@ -89,8 +89,8 @@ test('solid panels and separate groups have unique padded UVs and keep pivots', 
   const parent = group('Parent', new Map([[key(0, 0, 0), 0x11dd22]]), [1, 3, 2])
   const child = { ...parent, name: 'Child', parent: 0, rotation: [45, 90, 0] }
   const groups = [parent, child, { ...parent, visible: false }]
-  const clean = decode(await exportModel(groups, undefined, 'clean'))
-  const regular = decode(await exportModel(groups))
+  const clean = decode(await exportModel(groups))
+  const regular = decode(await exportModel(groups, undefined, false))
   assert.deepEqual(clean.json.nodes, regular.json.nodes)
   assert.equal(clean.json.meshes.length, 2)
   assert.equal(clean.json.images.length, 1)

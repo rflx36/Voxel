@@ -11,7 +11,7 @@ import { cleanAtlas } from './clean-uv.js'
 // Preserve the pivot as the mesh node origin, including after Blender import.
 export async function exportModel(groups, geometryFor, mode = 'glb') {
   const checked = mode === true || mode === 'checker'
-  const clean = mode === 'clean'
+  const clean = mode === 'glb' || mode === 'clean'
   const sources = [],
     targets = []
   const scene = new Scene()

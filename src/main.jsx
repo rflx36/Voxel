@@ -27,7 +27,6 @@ import {
   Plus,
   Trash2,
   Grid3X3,
-  PanelsTopLeft,
   Maximize,
   Minimize,
   House,
@@ -283,16 +282,12 @@ function Header() {
           <ChevronDown />
         </button>
         <Menu id="export" className="right">
-          <button onClick={() => s.export('glb')}>
-            <Box />
-            Optimized model <small>.glb</small>
-          </button>
           <button
-            onClick={() => s.export('clean')}
+            onClick={() => s.export('glb')}
             title="Optimized triangles with connected flat UV islands and a shared paint texture"
           >
-            <PanelsTopLeft />
-            Clean UV <small>.glb</small>
+            <Box />
+            Optimized model <small>.glb</small>
           </button>
           <button
             onClick={() => s.export('checker')}

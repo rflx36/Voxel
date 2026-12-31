@@ -138,6 +138,9 @@ export function PresetControls({ s }) {
       >
         {s.presetAlign ? 'Surface' : 'Saved angle'} <kbd>L</kbd>
       </button>
+      <span className={'snapHint' + (s.precision ? ' active' : '')}>
+        <kbd>C</kbd> {s.precision ? '1-bit snap' : 'Snap'}
+      </span>
     </>
   )
 }

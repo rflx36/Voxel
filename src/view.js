@@ -230,8 +230,11 @@ export class View {
         r.shadowMap.needsUpdate = true
         return
       }
-      if (s.tool === 5 && s.moveSnap && ctl.axis)
-        snapMove(ctl.object, ctl.axis)
+      if (s.tool === 5 && ctl.axis) {
+        // Keep the unsnapped pointer position for C changes mid-drag.
+        this.freeMove = ctl.object.position.clone()
+        if (s.moveSnapping) snapMove(ctl.object, ctl.axis)
+      }
       if (s.tool === 7) {
         const o = ctl.object,
           g = s.current
@@ -246,6 +249,7 @@ export class View {
       r.shadowMap.needsUpdate = true
     })
     ctl.addEventListener('mouseUp', () => {
+      this.freeMove = null
       if (s.selection) {
         this.transforming = false
         return
@@ -724,7 +728,14 @@ export class View {
     const { s } = this
     const hit = this.hit(e, 0)
     if (s.preset && hit)
-      return poseFor(s.groups, s.preset, hit, s.presetTurns, s.presetAlign)
+      return poseFor(
+        s.groups,
+        s.preset,
+        hit,
+        s.presetTurns,
+        s.presetAlign,
+        s.precision,
+      )
   }
   fillTarget(e) {
     if (this.s.marquee) {
@@ -838,6 +849,12 @@ export class View {
   precision(on) {
     if (this.s.precision === on) return
     this.s.precision = on
+    if (this.transforming && this.s.tool === 5 && this.freeMove) {
+      const { object, axis } = this.ctl
+      object.position.copy(this.freeMove)
+      if (this.s.moveSnapping && axis) snapMove(object, axis)
+      this.renderer.shadowMap.needsUpdate = true
+    }
     if (on) this.aimed = true
     this.dirty = true
     this.s.ui()
@@ -1172,6 +1189,20 @@ export class View {
     })
     window.addEventListener('keydown', (e) => {
       if (s.pendingImport || s.pendingPreset || s.loading) return
+      // C remains live while a Move handle is being dragged.
+      if (e.code === 'KeyC' && (s.tool === 5 || s.presetMode)) {
+        if (
+          !s.menu &&
+          !s.editor.enabled &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          !(e.target instanceof HTMLInputElement) &&
+          e.target?.tagName !== 'SELECT'
+        )
+          this.precision(true)
+        return
+      }
       if (this.transforming) return
       if (s.menu === 'placeRuler' || s.menu === 'ruler') {
         if (e.key === 'Escape') this.rulerMenu('close')
@@ -1270,7 +1301,6 @@ export class View {
         if (k === 'KeyP') return s.openPresets()
         if (k === 'KeyO') return s.cycleOverlap()
         if (k === 'KeyL') return s.toggleAlignment()
-        if (k === 'KeyC') return
       }
       if (k === 'KeyM') s.setTool(12)
       if (k === 'KeyV') s.setTool(10)
@@ -1324,7 +1354,7 @@ export class View {
       }
       if (k === 'KeyC' && (s.fill || s.marquee)) return
       if (k === 'KeyC' && s.fly && s.tool < 2) this.precision(true)
-      else if (!s.editor.enabled && (k === 'KeyC' || k === 'KeyB'))
+      else if (!s.editor.enabled && s.tool !== 5 && (k === 'KeyC' || k === 'KeyB'))
         s.menuOpen('color')
       if (k === 'KeyT') s.selectMode((s.mode + 1) % modes.length)
       if (k === 'KeyQ' || k === 'BracketLeft')

@@ -57,7 +57,10 @@ export function freshPresetGroup(groups, index) {
   )
 }
 
-export function poseFor(groups, preset, hit, turns, align) {
+export function poseFor(groups, preset, hit, turns, align, snap = false) {
+  // Snap the aimed anchor in world space before converting to the parent grid.
+  const point = hit.world.clone()
+  if (snap) point.round()
   const target = groups[hit.index],
     frame = worldPose(groups, hit.index)
   const root = preset.groups[0],
@@ -75,7 +78,7 @@ export function poseFor(groups, preset, hit, turns, align) {
       first: true,
       q: new Quaternion(),
       origin: new Vector3(),
-      world: hit.world.clone(),
+      world: point,
       worldRotation,
     }
   }
@@ -83,8 +86,7 @@ export function poseFor(groups, preset, hit, turns, align) {
   const q = inverse.clone().multiply(worldRotation).normalize()
   const grid = orientations.find((o) => Math.abs(o.q.dot(q)) > 1 - 1e-12)
   const pivot = vec(root.pivot).applyQuaternion(q)
-  const origin = hit.world
-    .clone()
+  const origin = point
     .sub(vec(frame.position))
     .applyQuaternion(inverse)
     .add(vec(target.pivot))

@@ -97,6 +97,9 @@ export class Studio {
   size = BLOCK
   color = 0xff9fb4
   cull = true
+  get moveSnapping() {
+    return this.moveSnap || this.precision
+  }
   get corner() {
     return this.slope && this.direction >= cornerOffset
   }
@@ -825,7 +828,7 @@ export class Studio {
     const field =
       this.tool === 6 ? 'rotation' : this.tool === 5 ? 'position' : 'pivot'
     const v = this.current[field].slice()
-    v[axis] = this.tool === 5 && this.moveSnap ? Math.round(value) : value
+    v[axis] = this.tool === 5 && this.moveSnapping ? Math.round(value) : value
     if (field === 'pivot') this.setAnchor(v)
     else this.update({ [field]: v })
   }

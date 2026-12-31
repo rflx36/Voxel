@@ -1005,13 +1005,13 @@ function Bar() {
                 <Button
                   tip="Snap Move to 1 bit"
                   className="moveSnap"
-                  aria-pressed={s.moveSnap}
+                  aria-pressed={s.moveSnapping}
                   onClick={() => {
                     s.moveSnap = !s.moveSnap
                     s.ui()
                   }}
                 >
-                  <Magnet /> {s.moveSnap ? '1 bit' : 'Free'}
+                  <Magnet /> {s.moveSnapping ? '1 bit' : 'Free'} <kbd>C</kbd>
                 </Button>
               )}
               {s.tool === 7 && (
@@ -1029,7 +1029,7 @@ function Bar() {
               )}
             </>
           )}
-          <ColorPicker />
+          {s.tool !== 5 && <ColorPicker />}
         </div>
       )}
       <div className="bar panel">
@@ -1087,7 +1087,8 @@ function Help() {
     ['Show / hide held item', 'H'],
     ['Place / destroy in flight', 'Left / right click'],
     ['1-bit face grid in flight', 'Hold C'],
-    ['Color palette', 'B'],
+    ['1-bit snap with Move or Presets', 'Hold C'],
+    ['Color palette outside Move', 'B'],
     ['Preview / sample color', 'Hold Alt / Alt + LMB'],
     ['Copy current bit cell without color', 'Middle click'],
     ['Fill tool / cancel selection', 'Backtick / Esc'],

@@ -11,6 +11,7 @@ import { CHECKER } from './checker.js'
 import { voxelizeAsync } from './voxelize.js'
 import { importGLB, appendGLB } from './glb-import.js'
 import { exportModel } from './export.js'
+import { CleanUVError } from './clean-uv.js'
 import { shrine } from './shrine.js'
 import {
   blank,
@@ -960,13 +961,14 @@ export class Studio {
       const glb = await exportModel(
         this.groups,
         (i) => this.view.objects[i].children[0].geometry,
-        type === 'checker',
+        type,
       )
       if (!glb) return this.toast('Show at least one group to export')
-      download(name + '.glb', new Blob([glb], { type: 'model/gltf-binary' }))
+      const suffix = type === 'clean' ? '-clean-uv.glb' : '.glb'
+      download(name + suffix, new Blob([glb], { type: 'model/gltf-binary' }))
     } catch (err) {
       console.error(err)
-      this.toast('Could not export this model')
+      this.toast(err instanceof CleanUVError ? err.message : 'Could not export this model')
     }
   }
 }

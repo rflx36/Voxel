@@ -27,6 +27,7 @@ import {
   Plus,
   Trash2,
   Grid3X3,
+  PanelsTopLeft,
   Maximize,
   Minimize,
   House,
@@ -285,6 +286,13 @@ function Header() {
           <button onClick={() => s.export('glb')}>
             <Box />
             Optimized model <small>.glb</small>
+          </button>
+          <button
+            onClick={() => s.export('clean')}
+            title="Optimized triangles with connected flat UV islands and a shared paint texture"
+          >
+            <PanelsTopLeft />
+            Clean UV <small>.glb</small>
           </button>
           <button
             onClick={() => s.export('checker')}

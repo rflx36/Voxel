@@ -6,12 +6,17 @@ import { quat, hasGeometry } from './project.js'
 import { BITS_PER_METER } from './mesh.js'
 import { groupGeometry } from './surface.js'
 import { paintMap } from './paint.js'
+import { cleanAtlas } from './clean-uv.js'
 
 // Preserve the pivot as the mesh node origin, including after Blender import.
-export async function exportModel(groups, geometryFor, checked = false) {
+export async function exportModel(groups, geometryFor, mode = 'glb') {
+  const checked = mode === true || mode === 'checker'
+  const clean = mode === 'clean'
+  const sources = [],
+    targets = []
   const scene = new Scene()
   const material = new MeshStandardMaterial({
-    vertexColors: !checked,
+    vertexColors: !checked && !clean,
     map: checked ? checker : null,
     roughness: 0.85,
   })
@@ -42,7 +47,12 @@ export async function exportModel(groups, geometryFor, checked = false) {
       const source = preview?.userData.optimized ? preview : groupGeometry(g)
       const local = source.clone()
       local.userData = {}
-      const paint = checked ? null : paintMap(source)
+      const paint = checked || clean ? null : paintMap(source)
+      if (clean) {
+        // Project in the original bit grid, before pivot translation and scaling.
+        sources.push({ attributes: source.attributes, paint: source.paint })
+        targets.push(local)
+      }
       let mat = material
       if (paint) {
         // Use the primary UV set for broad GLB importer compatibility.
@@ -53,7 +63,7 @@ export async function exportModel(groups, geometryFor, checked = false) {
         mat.map.channel = 0
       }
       local.deleteAttribute('uv1')
-      if (checked || paint) local.deleteAttribute('color')
+      if (checked || clean || paint) local.deleteAttribute('color')
       else local.deleteAttribute('uv')
       if (source !== preview) source.dispose()
       local.translate(...g.pivot.map((x) => -x))
@@ -62,6 +72,11 @@ export async function exportModel(groups, geometryFor, checked = false) {
       return new Mesh(local, mat)
     }
     if (!scene.children.length) return null
+    if (clean) {
+      const { map, uvs } = cleanAtlas(sources)
+      material.map = map
+      targets.forEach((mesh, i) => mesh.setAttribute('uv', uvs[i]))
+    }
     scene.updateMatrixWorld(true)
     return await new GLTFExporter().parseAsync(scene, {
       binary: true,
@@ -76,6 +91,7 @@ export async function exportModel(groups, geometryFor, checked = false) {
         mesh.material.dispose()
       }
     }
+    if (clean) material.map?.dispose()
     material.dispose()
   }
 }

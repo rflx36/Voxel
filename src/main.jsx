@@ -306,6 +306,47 @@ function Header() {
     </header>
   )
 }
+function GroupRelations() {
+  const { parent } = s.current
+  const children = s.tree.children[s.active]
+  if (parent == null && !children.length) return null
+  function link(i, relation) {
+    const g = s.groups[i]
+    return (
+      <Button
+        key={i}
+        tip={relation + ' · ' + g.name}
+        onClick={() => s.choose(i)}
+      >
+        <HierarchyIcon topParent={s.isTopParent(i)} />
+        <span>{g.name}</span>
+        {!s.tree.visible[i] && <EyeOff />}
+        {g.locked && <Lock />}
+      </Button>
+    )
+  }
+  return (
+    <nav className="panel groupRelations" aria-label="Group hierarchy">
+      {parent != null && (
+        <div>
+          <small>Parent</small>
+          {link(parent, 'Parent')}
+        </div>
+      )}
+      {children.length > 0 && (
+        <div>
+          <small>
+            {children.length === 1 ? 'Child' : 'Children · ' + children.length}
+          </small>
+          <div className="relatedChildren" key={s.active}>
+            {children.map((i) => link(i, 'Child'))}
+          </div>
+        </div>
+      )}
+    </nav>
+  )
+}
+
 function Groups() {
   const selectedRow = useRef(null)
   const wasOpen = useRef(false)
@@ -357,6 +398,7 @@ function Groups() {
           {s.focused && 'Exit focus'}
         </Button>
       </div>
+      {!open && <GroupRelations />}
       <ComponentModes s={s} />
       <div className="counts">
         <div className="stats">
@@ -1015,9 +1057,14 @@ function Bar() {
                 </Button>
               )}
               {s.tool === 7 && (
-                <Button tip="Center anchor" onClick={() => s.centerAnchor()}>
-                  <Focus />
-                </Button>
+                <>
+                  <span className={'anchorSnap snapHint' + (s.precision ? ' active' : '')}>
+                    <kbd>C</kbd> {s.precision ? '1-bit snap' : 'Snap'}
+                  </span>
+                  <Button tip="Center anchor" onClick={() => s.centerAnchor()}>
+                    <Focus />
+                  </Button>
+                </>
               )}
               {s.tool === 6 && (
                 <Button
@@ -1029,7 +1076,7 @@ function Bar() {
               )}
             </>
           )}
-          {s.tool !== 5 && <ColorPicker />}
+          {s.tool !== 5 && s.tool !== 7 && <ColorPicker />}
         </div>
       )}
       <div className="bar panel">
@@ -1087,14 +1134,15 @@ function Help() {
     ['Show / hide held item', 'H'],
     ['Place / destroy in flight', 'Left / right click'],
     ['1-bit face grid in flight', 'Hold C'],
-    ['1-bit snap with Move or Presets', 'Hold C'],
-    ['Color palette outside Move', 'B'],
+    ['1-bit snap with Move, Anchor or Presets', 'Hold C'],
+    ['Color palette outside Move and Anchor', 'B'],
     ['Preview / sample color', 'Hold Alt / Alt + LMB'],
     ['Copy current bit cell without color', 'Middle click'],
     ['Fill tool / cancel selection', 'Backtick / Esc'],
     ['Marquee selection', 'M'],
     ['Presets / open library while equipped', 'P'],
     ['Preset overlap / surface alignment', 'O / L'],
+    ['Mirror preset · Off / X / Y / Z', 'I'],
     ['Cycle Fill shape', 'P'],
     ['From corner', 'Left or right click'],
     ['Movement speed after From', 'Q / E'],

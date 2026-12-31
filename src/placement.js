@@ -137,6 +137,12 @@ export function surfaceHit(
     }
   } else if (empty) frame = hit.object.matrixWorld
   const inverse = frame.clone().invert()
+  if (tool === 7 && s.precision) {
+    // Convert the snapped world point back into this mesh's local pivot space.
+    const anchorWorld = world.clone().round()
+    const point = anchorWorld.clone().applyMatrix4(inverse).toArray()
+    return { index, point, base: point, anchorWorld }
+  }
   const support = onGround ? null : s.groups[hit.object.userData.index]
   const supportBits = support ? liveBits(support) : null
   // Mesh triangles precede the live voxel triangles in the shared geometry.

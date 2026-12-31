@@ -60,6 +60,25 @@ export function snapMove(object, axis) {
   object.position.copy(object.parent.worldToLocal(world))
 }
 
+// Anchor changes the pivot frame. Counter-move the mesh and direct children
+// so the entire branch stays still during the drag, including C transitions.
+export function previewTranslation(view) {
+  const { s, freeMove } = view
+  const { object, axis } = view.ctl
+  object.position.copy(freeMove)
+  if (axis && (s.tool === 5 ? s.moveSnapping : s.precision))
+    snapMove(object, axis)
+  if (s.tool !== 7) return
+  const g = s.current
+  const delta = object.position
+    .clone()
+    .sub(vec(g.position))
+    .applyQuaternion(object.quaternion.clone().invert())
+  object.children[0].position.copy(vec(g.pivot).add(delta)).negate()
+  for (const j of s.tree.children[s.active])
+    view.objects[j].position.fromArray(s.groups[j].position).sub(delta)
+}
+
 export function clickTool(s, button, altKey) {
   if (button === 1) return 4
   if (altKey && button === 0) return 3
@@ -192,7 +211,15 @@ export class View {
     this.region = new FillPreview(canvas)
     this.marquee = new MarqueePreview()
     this.presetPreview = new PresetPreview()
-    this.scene.add(this.region, this.marquee, this.presetPreview)
+    this.anchorMarker = new T.Mesh(
+      new T.OctahedronGeometry(1),
+      new T.MeshBasicMaterial({
+        color: 0x76ffe0, depthTest: false, depthWrite: false, transparent: true,
+      }),
+    )
+    this.anchorMarker.renderOrder = 12
+    this.anchorMarker.visible = false
+    this.scene.add(this.region, this.marquee, this.presetPreview, this.anchorMarker)
     this.cursor = new T.Group()
     const cube = new T.BoxGeometry(1, 1, 1)
     const outline = new BrushOutline(cube)
@@ -230,21 +257,9 @@ export class View {
         r.shadowMap.needsUpdate = true
         return
       }
-      if (s.tool === 5 && ctl.axis) {
-        // Keep the unsnapped pointer position for C changes mid-drag.
+      if (s.tool === 5 || s.tool === 7) {
         this.freeMove = ctl.object.position.clone()
-        if (s.moveSnapping) snapMove(ctl.object, ctl.axis)
-      }
-      if (s.tool === 7) {
-        const o = ctl.object,
-          g = s.current
-        const delta = o.position
-          .clone()
-          .sub(vec(g.position))
-          .applyQuaternion(o.quaternion.clone().invert())
-        o.children[0].position.copy(vec(g.pivot).add(delta)).negate()
-        for (const j of s.tree.children[s.active])
-          this.objects[j].position.fromArray(s.groups[j].position).sub(delta)
+        previewTranslation(this)
       }
       r.shadowMap.needsUpdate = true
     })
@@ -607,6 +622,7 @@ export class View {
     this.faceGrid.visible = false
     this.region.hide()
     this.presetPreview.visible = false
+    this.anchorMarker.visible = false
     if (
       !clean &&
       (s.fill || s.marquee) &&
@@ -782,6 +798,14 @@ export class View {
     }
     const tool = s.sampling ? 3 : this.pressed ? this.pressed.tool : s.tool
     const hit = this.hit(e, tool)
+    if (hit?.anchorWorld) {
+      const marker = this.anchorMarker
+      marker.visible = !s.groups[hit.index].locked
+      marker.position.copy(hit.anchorWorld)
+      const distance = marker.position.distanceTo(this.cam.position)
+      marker.scale.setScalar(14 * distance * Math.tan(this.cam.fov * Math.PI / 360) / this.height)
+      return
+    }
     // The eye or the floor can block a placement while the face is still carvable.
     const surface = hit ?? (s.precision && tool === 0 ? this.hit(e, 1) : null)
     if (surface?.face) this.faceGrid.show(surface, s.baseplate)
@@ -849,10 +873,8 @@ export class View {
   precision(on) {
     if (this.s.precision === on) return
     this.s.precision = on
-    if (this.transforming && this.s.tool === 5 && this.freeMove) {
-      const { object, axis } = this.ctl
-      object.position.copy(this.freeMove)
-      if (this.s.moveSnapping && axis) snapMove(object, axis)
+    if (this.transforming && this.freeMove) {
+      previewTranslation(this)
       this.renderer.shadowMap.needsUpdate = true
     }
     if (on) this.aimed = true
@@ -1037,6 +1059,7 @@ export class View {
           this.held.use(0, performance.now())
         return
       }
+      if (s.tool === 7 && e.altKey) return
       if (e.button === 2 && (s.sampling || e.altKey)) return
       if (
         (s.fill || s.marquee) &&
@@ -1189,8 +1212,8 @@ export class View {
     })
     window.addEventListener('keydown', (e) => {
       if (s.pendingImport || s.pendingPreset || s.loading) return
-      // C remains live while a Move handle is being dragged.
-      if (e.code === 'KeyC' && (s.tool === 5 || s.presetMode)) {
+      // C remains live while a Move or Anchor handle is being dragged.
+      if (e.code === 'KeyC' && (s.tool === 5 || s.tool === 7 || s.presetMode)) {
         if (
           !s.menu &&
           !s.editor.enabled &&
@@ -1231,6 +1254,7 @@ export class View {
         ctrl = e.ctrlKey || e.metaKey
       if (
         (k === 'AltLeft' || k === 'AltRight') &&
+        s.tool !== 7 &&
         !ctrl &&
         !s.menu &&
         !s.editor.enabled
@@ -1301,6 +1325,7 @@ export class View {
         if (k === 'KeyP') return s.openPresets()
         if (k === 'KeyO') return s.cycleOverlap()
         if (k === 'KeyL') return s.toggleAlignment()
+        if (k === 'KeyI') return s.cycleMirror()
       }
       if (k === 'KeyM') s.setTool(12)
       if (k === 'KeyV') s.setTool(10)
@@ -1354,7 +1379,10 @@ export class View {
       }
       if (k === 'KeyC' && (s.fill || s.marquee)) return
       if (k === 'KeyC' && s.fly && s.tool < 2) this.precision(true)
-      else if (!s.editor.enabled && s.tool !== 5 && (k === 'KeyC' || k === 'KeyB'))
+      else if (
+        !s.editor.enabled && s.tool !== 5 && s.tool !== 7 &&
+        (k === 'KeyC' || k === 'KeyB')
+      )
         s.menuOpen('color')
       if (k === 'KeyT') s.selectMode((s.mode + 1) % modes.length)
       if (k === 'KeyQ' || k === 'BracketLeft')

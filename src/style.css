@@ -316,6 +316,55 @@ button.panel:hover:not(:disabled) {
 .groups .lucide-chevron-down {
   margin-left: 10px;
 }
+.groupRelations {
+  margin-bottom: 8px;
+  width: min(260px, 65vw);
+  padding: 4px;
+  border-radius: 9px;
+  background: #171820e6;
+}
+.groupRelations > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+.groupRelations > div + div {
+  border-top: 1px solid var(--edge);
+  padding-top: 3px;
+  margin-top: 3px;
+}
+.groupRelations small {
+  padding: 7px 6px;
+  min-width: 56px;
+  font-size: 11px;
+  color: var(--rose);
+}
+.groupRelations button {
+  width: 100%;
+  min-width: 0;
+  justify-content: start;
+  padding: 6px;
+  gap: 6px;
+  font-size: 12px;
+}
+.groupRelations button span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.groupRelations button svg {
+  width: 14px;
+  height: 14px;
+}
+.relatedChildren {
+  max-height: min(118px, 16vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+@media (max-height: 600px) {
+  .relatedChildren { max-height: 58px }
+}
 .counts {
   background: #151821bc;
   width: max-content;
@@ -2040,7 +2089,7 @@ input[type='color'] {
 }
 .presetGrid .row span,
 .presetGrid input,
-.presetControls span {
+.presetControls > button span {
   flex: 1;
   min-width: 0;
   text-overflow: ellipsis;
@@ -2058,7 +2107,13 @@ input[type='color'] {
   min-width: 0;
   flex: 1;
 }
-@media (max-width: 600px) {
+@media (max-width: 885px) {
+  .settings.presetControls button kbd { display: none }
+}
+@media (min-width: 440px) {
+  .settings .anchorSnap { display: inline-flex }
+}
+@media (max-width: 660px) {
   .settings.presetControls {
     flex-wrap: wrap;
     justify-content: center;

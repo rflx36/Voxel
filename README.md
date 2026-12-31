@@ -67,8 +67,8 @@ Choose the project name in the header to rename the scene, start with one block,
 | M | Marquee, select a box of voxels to move or separate |
 | P with Fill | Cycle Block, Ramp and Repeat |
 | Hold C in flight with Place or Carve | Show the face grid and snap the brush in 1-bit steps |
-| Hold C with Move or Presets | Snap to whole bits until released, including during a Move drag |
-| B outside Move, or C with a free cursor outside Move and Presets | Open the palette and hex field |
+| Hold C with Move, Anchor or Presets | Snap to whole bits until released, including during a Move drag |
+| B outside Move and Anchor, or C with a free cursor outside Move, Anchor and Presets | Open the palette and hex field |
 | Left / right bracket | Halve / double brush size |
 | 5 | Select a group |
 | F | Focus the selected group or exit focus |
@@ -87,6 +87,7 @@ In **Mesh groups**, choose **Preset** beside Delete and confirm **Add as preset?
 
 - Aim the root anchor and left-click to place. Hold **C** to snap the aim point to the nearest whole world bit. When merging voxels, the destination grid still determines the closest valid placement. For flush placement, set the anchor on the contact face before saving. A centered anchor can embed half of a part in the ground.
 - **X / R / Z** rotate 90° about the anchor. **L** toggles between the saved orientation and aligning the up axis to the surface normal.
+- Press **I** or click **Mirror** to cycle Off, X, Y and Z. The hammer reflects the whole branch across the chosen local axis at its saved anchor. The preview, overlap check and placement use the same reflected geometry. Equipping a preset resets mirroring.
 - **O** cycles **Block overlap** (default), **Fill empty** and **Replace**. Green means the stamp can be placed. Red means it is blocked. The overlap modes apply to the live voxel layers of the preset root and destination. Custom triangles and separate child groups retain their geometry.
 - A new child group receives its first preset even when you aim at the parent’s surface. The child stays under its parent and adopts the preset’s anchor at the placement point. A fresh top-level group also adopts the preset’s anchor on the ground.
 - For later placements, the group under the cursor receives the root geometry. On the ground the selected group receives it. The target keeps its pivot. Children keep their own anchors, rotations and nesting. Grid turns preserve exact cuts. Tilted voxel grids are converted to clipped bits. **Ctrl Z** undoes the whole placement.
@@ -115,11 +116,13 @@ Enable **Hollow** for an open pipe or ring. Set **Wall** with the slider or use 
 
 Each block is **16 × 16 × 16 bits**. The brush starts at 16 bits. Press Q to reduce it or E to increase it through 1, 2, 4, 8 and 16 bits per edge. Movement scales with that edge length in flight and free cursor mode, including ascent and descent. Flight speed is independent of zoom. An 8-bit brush moves at half speed and a 1-bit brush moves at 1/16 speed. Place fills empty bits. Paint recolors occupied bits. Carve removes occupied bits. The brush targets the group under the crosshair or cursor. Use the top-left group menu to add a group, then place its first block on the ground or an existing surface. Rename groups in the menu and use the eye buttons to hide or show them.
 
-Select a mesh group with 5 and click, or use the group menu. F frames the group and its descendants. Other groups are dimmed and excluded from picking. F again returns to your previous view. Move, Rotate and Anchor automatically release the cursor. Drag the gizmo or enter precise X, Y and Z values. Translation uses world bits, rotation uses degrees, and anchor coordinates use local bits. In **Move (6)**, click the magnet to toggle between **Free** and **1 bit**. Hold **C** for temporary snapping without changing the magnet setting. Snapping rounds the dragged world axes to whole bits and rounds typed position values in their displayed coordinate system. With Anchor, click any exposed bit face to put the pivot at its center. Moving the pivot preserves the shape's world position until you rotate it. The target icon next to the anchor fields recenters it.
+Select a mesh group with 5 and click, or use the group menu. F frames the group and its descendants. Other groups are dimmed and excluded from picking. F again returns to your previous view. Move, Rotate and Anchor automatically release the cursor. Drag the gizmo or enter precise X, Y and Z values. Translation uses world bits, rotation uses degrees, and anchor coordinates use local bits. In **Move (6)**, click the magnet to toggle between **Free** and **1 bit**. Hold **C** for temporary snapping without changing the magnet setting. Snapping rounds the dragged world axes to whole bits and rounds typed position values in their displayed coordinate system. With Anchor, click any exposed bit face to put the pivot at its center. Hold **C** when dragging or clicking to snap the pivot to whole world bits. The mint marker shows the snapped click position. The color picker is disabled in Anchor. Moving the pivot preserves the shape's world position until you rotate it. The target icon next to the anchor fields recenters it.
 
 ## Editing the mesh
 
 ### Parent and child groups
+
+The dock beneath the group name shows the selected group's parent and direct children. Click a name to select it. Scroll inside the children list to reach longer branches.
 
 Open **Mesh groups** to jump to the selected group. The chevron beside a parent folds or expands its branch without changing visibility or selection. Reopening the list expands the selected group's ancestors. Select a group and use **Child** to add a part. To connect existing parts, select the child and choose a **Parent**. Choose **Scene root** to detach it. The menu indents nested parts and excludes parents that would make a cycle. An empty group can serve as a collection with a shared pivot.
 

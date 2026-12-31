@@ -5,6 +5,7 @@ import { maxThickness, orientSection, resolvedRound } from './cylinder.js'
 import { sectionBits } from './cross-section.js'
 import { rotateWedge, cornerOffset } from './ramp.js'
 import { snapshot, turn, policies, placePreset } from './presets.js'
+import { mirrorGroups } from './preset-mirror.js'
 import { Vector3, Quaternion } from 'three'
 import { CHECKER } from './checker.js'
 import { voxelizeAsync } from './voxelize.js'
@@ -509,6 +510,18 @@ export class Studio {
     this.presetTurns.identity()
     this.closePresets()
   }
+  cycleMirror() {
+    if (!this.preset) return
+    const { original = this.preset.groups, mirror = -1 } = this.preset
+    const axis = mirror === 2 ? null : (mirror ?? -1) + 1
+    try {
+      const groups = mirrorGroups(original, axis)
+      this.preset = { ...this.preset, original, mirror: axis, groups }
+      this.refresh()
+    } catch (e) {
+      this.toast(e.message)
+    }
+  }
   cycleOverlap() {
     this.presetPolicy = (this.presetPolicy + 1) % policies.length
     this.refresh()
@@ -568,6 +581,7 @@ export class Studio {
       else this.choose(this.active)
     }
     if (index >= 2) this.precision = false
+    if (index === 7) this.sampling = false
     this.tool = index
     if (this.presetMode && (!this.preset || reopen)) return this.openPresets()
     this.refresh()
@@ -828,7 +842,8 @@ export class Studio {
     const field =
       this.tool === 6 ? 'rotation' : this.tool === 5 ? 'position' : 'pivot'
     const v = this.current[field].slice()
-    v[axis] = this.tool === 5 && this.moveSnapping ? Math.round(value) : value
+    const snap = this.tool === 5 ? this.moveSnapping : this.tool === 7 && this.precision
+    v[axis] = snap ? Math.round(value) : value
     if (field === 'pivot') this.setAnchor(v)
     else this.update({ [field]: v })
   }

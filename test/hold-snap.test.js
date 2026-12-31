@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, Quaternion, Vector3 } from 'three'
+import { BoxGeometry, Group, Mesh, Quaternion, Raycaster, Vector3 } from 'three'
+import { surfaceHit } from '../src/placement.js'
 import { View } from '../src/view.js'
 import { Studio } from '../src/studio.js'
 import { blank, group, vec } from '../src/project.js'
@@ -84,6 +85,63 @@ test('Move keeps the palette closed and leaves text and copy shortcuts alone', (
   s.tool = 2
   down('KeyB')
   assert.equal(s.menu, 'color')
+})
+
+test('Anchor C snaps mid-drag without shifting the mesh or descendants', (t) => {
+  const { s, view, down, release } = controls(t, 7)
+  const parent = new Group()
+  parent.rotation.z = 0.42
+  const object = new Group()
+  object.rotation.y = 0.8
+  const mesh = new Group(), child = new Group()
+  object.add(mesh, child)
+  parent.add(object)
+  s.doc = { groups: [group('Door'), { ...group('Latch'), parent: 0, position: [0, 1, 3] }] }
+  s.active = 0
+  s.menu = ''
+  s.moveSnap = true
+  view.objects = [object, child]
+  view.ctl = { object, axis: 'XZ' }
+  const free = new Vector3(2.65, 1.25, -0.8)
+  view.freeMove = parent.worldToLocal(free.clone())
+  view.transforming = true
+  const world = o => o.getWorldPosition(new Vector3())
+  const latch = vec(s.groups[1].position).applyQuaternion(object.quaternion)
+    .applyQuaternion(parent.quaternion)
+  down('KeyC')
+  assert.ok(world(object).distanceTo(new Vector3(3, 1.25, -1)) < 1e-8)
+  assert.ok(world(mesh).length() < 1e-8)
+  assert.ok(world(child).distanceTo(latch) < 1e-8)
+  release()
+  assert.ok(world(object).distanceTo(free) < 1e-8)
+  assert.ok(world(mesh).length() < 1e-8)
+  assert.ok(world(child).distanceTo(latch) < 1e-8)
+  view.transforming = false
+  down('KeyB')
+  down('AltLeft')
+  assert.equal(s.menu, '')
+  assert.ok(!s.sampling)
+  s.tool = 2
+  s.sampling = true
+  s.setTool(7)
+  assert.equal(s.sampling, false)
+})
+
+test('Anchor C picks the nearest world bit on a rotated surface', () => {
+  const model = new Group()
+  const face = new Mesh(new BoxGeometry(8, 2, 8))
+  face.userData.index = 0
+  model.add(face)
+  model.position.set(0.4, 1.2, 0.6)
+  model.rotation.y = 0.57
+  model.updateMatrixWorld()
+  const groups = [group('Model')]
+  const result = surfaceHit(
+    new Raycaster(new Vector3(1.1, 6, -0.7), new Vector3(0, -1, 0)),
+    [model], { visible: false }, { groups, precision: true }, 7,
+  )
+  assert.deepEqual(result.anchorWorld.toArray(), [1, 2, -1])
+  assert.ok(face.localToWorld(vec(result.point)).distanceTo(result.anchorWorld) < 1e-8)
 })
 
 test('The hammer snaps preview and child anchor to the same bit in either camera mode', (t) => {

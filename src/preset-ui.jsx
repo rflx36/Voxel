@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useState, useRef } from 'react'
-import { Plus, Pencil, Trash2, X, Check, Boxes, BookmarkPlus } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Check, Boxes, BookmarkPlus, FlipHorizontal2 } from 'lucide-react'
 import * as T from 'three'
 import { modelFor, disposeModel } from './preset-preview.js'
 import {
@@ -137,6 +137,14 @@ export function PresetControls({ s }) {
         onClick={() => s.toggleAlignment()}
       >
         {s.presetAlign ? 'Surface' : 'Saved angle'} <kbd>L</kbd>
+      </button>
+      <button
+        title="Mirror around the anchor · Off / X / Y / Z (I)"
+        aria-pressed={s.preset?.mirror != null}
+        onClick={() => s.cycleMirror()}
+      >
+        <FlipHorizontal2 />
+        Mirror {s.preset?.mirror == null ? 'off' : 'XYZ'[s.preset.mirror]} <kbd>I</kbd>
       </button>
       <span className={'snapHint' + (s.precision ? ' active' : '')}>
         <kbd>C</kbd> {s.precision ? '1-bit snap' : 'Snap'}

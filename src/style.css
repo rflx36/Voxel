@@ -316,54 +316,50 @@ button.panel:hover:not(:disabled) {
 .groups .lucide-chevron-down {
   margin-left: 10px;
 }
-.groupRelations {
-  margin-bottom: 8px;
-  width: min(260px, 65vw);
-  padding: 4px;
-  border-radius: 9px;
-  background: #171820e6;
+.scene .groupBar {
+  align-items: flex-start;
 }
-.groupRelations > div {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
+.groupDock {
+  width: clamp(224px, calc(100vw - 235px), 324px);
+  padding: 3px;
+  border-radius: 11px;
+  background: #202128;
 }
-.groupRelations > div + div {
-  border-top: 1px solid var(--edge);
-  padding-top: 3px;
-  margin-top: 3px;
+.groupDock .row {
+  border-radius: 7px;
 }
-.groupRelations small {
-  padding: 7px 6px;
-  min-width: 56px;
-  font-size: 11px;
-  color: var(--rose);
+.groupDock button {
+  padding: 8px 9px;
+  height: 33px;
 }
-.groupRelations button {
-  width: 100%;
+.groupDock button svg {
+  width: 16px;
+  height: 16px;
+}
+.groupDock .groupName {
+  justify-content: flex-start;
+  font-weight: 600;
+}
+.groupDock .groupName span {
   min-width: 0;
-  justify-content: start;
-  padding: 6px;
-  gap: 6px;
-  font-size: 12px;
+  max-width: none;
 }
-.groupRelations button span {
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
+.groupDock .groupName .lucide-chevron-down {
+  margin-left: auto;
 }
-.groupRelations button svg {
-  width: 14px;
-  height: 14px;
-}
-.relatedChildren {
-  max-height: min(118px, 16vh);
+.dockChildren {
+  max-height: clamp(33px, 15vh, 132px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-@media (max-height: 600px) {
-  .relatedChildren { max-height: 58px }
+@media (max-width: 510px) {
+  .groupDock button {
+    padding-inline: 5px;
+  }
+  .groupBar:has(.groupDock) > button.panel {
+    display: none;
+  }
 }
 .counts {
   background: #151821bc;

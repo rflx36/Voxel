@@ -122,7 +122,7 @@ Select a mesh group with 5 and click, or use the group menu. F frames the group 
 
 ### Parent and child groups
 
-The dock beneath the group name shows the selected group's parent and direct children. Click a name to select it. Scroll inside the children list to reach longer branches.
+The dock shows the selected group highlighted between its parent and direct children. Click the highlighted name to open **Mesh groups**, or another name to select it. Each row has lock, focus and visibility controls. Use the arrows to fold branches, or scroll through longer child lists.
 
 Open **Mesh groups** to jump to the selected group. The chevron beside a parent folds or expands its branch without changing visibility or selection. Reopening the list expands the selected group's ancestors. Select a group and use **Child** to add a part. To connect existing parts, select the child and choose a **Parent**. Choose **Scene root** to detach it. The menu indents nested parts and excludes parents that would make a cycle. An empty group can serve as a collection with a shared pivot.
 

@@ -44,7 +44,7 @@ function locker(y0) {
   return group('Locker', bits)
 }
 
-test('vented door stays one painted UV island across old tile boundaries', async () => {
+test('vented door stays one painted UV island at one pixel per bit across old tile boundaries', async () => {
   for (const shift of [0, 24, -22]) {
     const g = locker(shift)
     const source = groupGeometry(g)
@@ -66,10 +66,10 @@ test('vented door stays one painted UV island across old tile boundaries', async
       corners++
       const x = pos[3 * i] * 32
       const y = pos[3 * i + 1] * 32 - 2 * shift
-      left ??= uv[2 * i] * size - 4 * x
-      top ??= uv[2 * i + 1] * size - 4 * (56 - y)
-      assert.equal(uv[2 * i] * size, left + 4 * x)
-      assert.equal(uv[2 * i + 1] * size, top + 4 * (56 - y))
+      left ??= uv[2 * i] * size - x
+      top ??= uv[2 * i + 1] * size - (56 - y)
+      assert.equal(uv[2 * i] * size, left + x)
+      assert.equal(uv[2 * i + 1] * size, top + (56 - y))
     }
     assert.equal(corners, 26 * 3)
     for (let y = 0; y < 28; y++)
@@ -77,11 +77,11 @@ test('vented door stays one painted UV island across old tile boundaries', async
         const expected = g.bits.get(key(x, y + shift, 0))
         if (expected != null)
           assert.equal(
-            color(left + 8 * x + 4, top + 8 * (27 - y) + 4),
+            color(left + 2 * x + 1, top + 2 * (27 - y) + 1),
             expected,
           )
       }
-    assert.equal(color(left - 4, top + 4), 0xeca911)
+    assert.equal(color(left - 4, top + 1), 0xeca911)
   }
 })
 
@@ -103,10 +103,10 @@ test('solid panels and separate groups have unique padded UVs and keep pivots', 
       const corners = uv.slice(i, i + 12).map((v) => v * size)
       const x = Math.min(...corners.filter((_, k) => k % 2 === 0))
       const y = Math.min(...corners.filter((_, k) => k % 2 === 1))
-      assert.ok(x >= 4 && y >= 4 && x + 12 <= size && y + 12 <= size)
-      assert.equal(color(x + 4, y + 4), 0x11dd22)
+      assert.ok(x >= 4 && y >= 4 && x + 6 <= size && y + 6 <= size)
+      assert.equal(color(x + 1, y + 1), 0x11dd22)
       for (const [a, b] of boxes)
-        assert.ok(Math.abs(x - a) >= 16 || Math.abs(y - b) >= 16)
+        assert.ok(Math.abs(x - a) >= 10 || Math.abs(y - b) >= 10)
       boxes.push([x, y])
     }
   }
@@ -138,7 +138,7 @@ test('edited sloping panels keep physical edge lengths', () => {
     const pixels =
       Math.hypot(uv.getX(i) - uv.getX(j), uv.getY(i) - uv.getY(j)) *
       map.image.width
-    assert.ok(Math.abs(pixels - 4 * dist) < 0.001)
+    assert.ok(Math.abs(pixels - dist) < 0.001)
   }
 })
 
@@ -172,9 +172,9 @@ test('a manual panel with two paint tiles keeps color on both sides of the old s
   assert.equal(uv.getY(0), uv.getY(3))
   assert.equal(uv.getX(2), uv.getX(4))
   assert.equal(uv.getY(2), uv.getY(4))
-  assert.equal(rgb(9, 29), 0xff0000)
-  assert.equal(rgb(24, 29), 0x00ff00)
-  assert.equal(rgb(4, 4), 0x0000ff)
+  assert.equal(rgb(2, 7), 0xff0000)
+  assert.equal(rgb(6, 7), 0x00ff00)
+  assert.equal(rgb(1, 1), 0x0000ff)
 })
 
 test('oversized charts report the atlas limit without modifying the mesh', () => {
@@ -183,4 +183,22 @@ test('oversized charts report the atlas limit without modifying the mesh', () =>
   const original = source.attributes.position.array.slice()
   assert.throws(() => cleanAtlas([source]), CleanUVError)
   assert.deepEqual(source.attributes.position.array, original)
+})
+
+test('a slope thinner than a pixel keeps an opaque row of distinct paint', () => {
+  const colors = [0xff0000, 0x00ff00, 0x0000ff, 0xff00ff]
+  const source = surfaceGeometry({
+    points: [[0, 0, 0], [4, 0, 0], [4, 0.2, 0.2], [0, 0.2, 0.2]],
+    faces: [
+      [0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 1],
+      [0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 1, 0, 1],
+    ],
+    tiles: [{ w: 4, h: 1, pixels: colors }],
+  })
+  const { data, width } = cleanAtlas([source]).map.image
+  for (let x = 0; x < 4; x++) {
+    const i = 4 * (4 * width + 4 + x)
+    assert.equal(data[i + 3], 255)
+    assert.equal((data[i] << 16) | (data[i + 1] << 8) | data[i + 2], colors[x])
+  }
 })

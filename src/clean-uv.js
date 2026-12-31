@@ -4,6 +4,7 @@ import {
   Float32BufferAttribute,
   NearestFilter,
   SRGBColorSpace,
+  Triangle,
   Vector3,
 } from 'three'
 import { sampleTile } from './paint.js'
@@ -101,40 +102,37 @@ function project(source, faces, coords) {
   return { source, faces, coords, left, top, right, bottom }
 }
 
-// Use one texel density across every visible mesh. A shelf contains only
+// One bit maps to one pixel across every visible mesh. A shelf contains only
 // disjoint padded rectangles, including for identical or single-color parts.
 function pack(charts) {
-  for (const scale of [4, 2, 1]) {
-    let area = 0
+  let area = 0
+  for (const c of charts) {
+    c.w = Math.ceil(c.right - c.left) + 2 * padding
+    c.h = Math.ceil(c.bottom - c.top) + 2 * padding
+    area += c.w * c.h
+  }
+  charts.sort((a, b) => b.h - a.h || b.w - a.w)
+  for (let size = 64; size <= maxSize; size *= 2) {
+    if (area > size * size) continue
+    let x = 0,
+      y = 0,
+      row = 0
     for (const c of charts) {
-      c.w = Math.ceil((c.right - c.left) * scale) + 2 * padding
-      c.h = Math.ceil((c.bottom - c.top) * scale) + 2 * padding
-      area += c.w * c.h
-    }
-    if (area > maxSize ** 2) continue
-    charts.sort((a, b) => b.h - a.h || b.w - a.w)
-    for (let size = 64; size <= maxSize; size *= 2) {
-      if (area > size * size) continue
-      let x = 0,
-        y = 0,
+      if (x + c.w > size) {
+        x = 0
+        y += row
         row = 0
-      for (const c of charts) {
-        if (x + c.w > size) {
-          x = 0
-          y += row
-          row = 0
-        }
-        if (c.w > size || y + c.h > size) {
-          y = Infinity
-          break
-        }
-        c.x = x
-        c.y = y
-        row = Math.max(row, c.h)
-        x += c.w
       }
-      if (y + row <= size) return { scale, size }
+      if (c.w > size || y + c.h > size) {
+        y = Infinity
+        break
+      }
+      c.x = x
+      c.y = y
+      row = Math.max(row, c.h)
+      x += c.w
     }
+    if (y + row <= size) return size
   }
   throw new CleanUVError(
     'Clean UV exceeds 4096 px. Hide some groups and export in batches.',
@@ -167,7 +165,13 @@ function bakeFace(data, size, coords, face, paint, solid) {
   const right = Math.ceil(Math.max(x, x1, x2))
   const bottom = Math.ceil(Math.max(y, y1, y2))
   const left = Math.floor(Math.min(x, x1, x2))
-  let covered = false
+  // Half a pixel projected onto each triangle edge normal. Together with
+  // the pixel bounds above, these tests detect partial triangle coverage.
+  let triangle, point, weights
+  const half = 0.5 / Math.abs(det)
+  const da = half * (Math.abs(by - cy) + Math.abs(bx - cx))
+  const db = half * (Math.abs(cx) + Math.abs(cy))
+  const dc = half * (Math.abs(bx) + Math.abs(by))
   for (let r = Math.floor(Math.min(y, y1, y2)); r < bottom; r++) {
     for (let col = left; col < right; col++) {
       const dx = col + 0.5 - x,
@@ -175,21 +179,29 @@ function bakeFace(data, size, coords, face, paint, solid) {
       const b = (dx * cy - dy * cx) / det
       const c = (dy * bx - dx * by) / det
       const a = 1 - b - c
-      if (Math.min(a, b, c) < -1e-8) continue
-      pixel(
-        data,
-        4 * (r * size + col),
-        paint ? sampleTile(paint, a, b, c) : solid,
-      )
-      covered = true
+      const k = 4 * (r * size + col)
+      if (Math.min(a, b, c) >= -1e-8) {
+        pixel(data, k, paint ? sampleTile(paint, a, b, c) : solid)
+      } else if (!data[k + 3] && a > -da && b > -db && c > -dc) {
+        // A thin slope can cross an entire row without hitting a center.
+        // Give it an opaque texel, but let any center hit take priority.
+        if (!paint) {
+          pixel(data, k, solid)
+          continue
+        }
+        if (!triangle) {
+          triangle = new Triangle(
+            new Vector3(x, y), new Vector3(x1, y1), new Vector3(x2, y2),
+          )
+          point = new Vector3()
+          weights = new Vector3()
+        }
+        point.set(col + 0.5, r + 0.5, 0)
+        triangle.closestPointToPoint(point, point)
+        triangle.getBarycoord(point, weights)
+        pixel(data, k, sampleTile(paint, weights.x, weights.y, weights.z))
+      }
     }
-  }
-  // Subpixel triangles can miss every pixel center.
-  if (!covered) {
-    const k =
-      4 * (Math.floor((y + y1 + y2) / 3) * size + Math.floor((x + x1 + x2) / 3))
-    if (!data[k + 3])
-      pixel(data, k, paint ? sampleTile(paint, 1 / 3, 1 / 3, 1 / 3) : solid)
   }
 }
 
@@ -238,15 +250,15 @@ export function cleanAtlas(sources) {
       charts.push(project(source, faces, coords))
     return coords
   })
-  const { size, scale } = pack(charts)
+  const size = pack(charts)
   const data = new Uint8Array(size * size * 4)
   const color = new Color()
   for (const chart of charts) {
     const { source, coords, x, y, left, top } = chart
     for (const face of chart.faces) {
       for (let k = face * 6; k < face * 6 + 6; k += 2) {
-        coords[k] = x + padding + (coords[k] - left) * scale
-        coords[k + 1] = y + padding + (coords[k + 1] - top) * scale
+        coords[k] = x + padding + (coords[k] - left)
+        coords[k + 1] = y + padding + (coords[k + 1] - top)
       }
       const rgb = color
         .fromBufferAttribute(source.attributes.color, face * 3)
